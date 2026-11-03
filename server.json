@@ -3,7 +3,7 @@
   "name": "io.github.oomchiller/nexus-mcp-server",
   "title": "Sonatype Nexus",
   "description": "Read-only-first Sonatype Nexus Repository 3 inspection, audit and documentation.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "repository": {
     "url": "https://github.com/oomchiller/nexus-mcp-server",
     "source": "github"
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/oomchiller/nexus-mcp-server:0.2.0",
+      "identifier": "ghcr.io/oomchiller/nexus-mcp-server:0.2.1",
       "transport": {
         "type": "stdio"
       },

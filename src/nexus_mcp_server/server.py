@@ -7,10 +7,11 @@ import os
 import time
 from collections.abc import Awaitable, Callable
 from importlib.resources import files
-from typing import Any, Literal, TypeVar, cast
+from typing import Annotated, Any, Literal, TypeVar, cast
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from . import __version__
 from .config import McpMode, Settings, get_settings, reset_settings
@@ -156,35 +157,89 @@ async def get_knowledge_graph_resource() -> str:
 
 
 # Read tools
+#
+# Descriptions are written for agents choosing between tools: what the tool
+# returns, when to use it instead of a sibling, and how it fails. Graph tools
+# share one cached Knowledge Graph build (NEXUS_MCP_GRAPH_TTL_SECONDS).
+
+GRAPH_NOTE = (
+    " Covers what the configured account can see; endpoints missing for "
+    "version, edition or permission reasons appear under limitations."
+)
+FAILURE_NOTE = (
+    " Errors if Nexus is not configured, rejects the credentials or is unreachable."
+)
+
+RepositoryName = Annotated[
+    str,
+    Field(
+        description="Exact repository name as shown by nexus_understand_architecture "
+        "or the nexus://repositories resource, for example 'maven-central'."
+    ),
+]
 
 
 async def nexus_understand_architecture() -> dict[str, Any]:
-    """Summarize the instance: object counts, repositories by format and type,
-    blob store usage, group membership and offline repositories, with evidence."""
     return _safe_output(QueryEngine(await _graph()).summarize_architecture())
 
 
-async def nexus_explain_repository(name: str) -> dict[str, Any]:
-    """Explain one repository: its storage, groups and cleanup policies."""
+nexus_understand_architecture.__doc__ = (
+    "Start here: overview of the whole Nexus instance. Returns object counts, "
+    "repositories grouped by format and type (hosted, proxy, group), how many "
+    "repositories each blob store serves, members of every group repository and "
+    "offline repositories, each with evidence. Use nexus_explain_repository for "
+    "one repository and nexus_explain_storage_strategy for blob store detail."
+    + GRAPH_NOTE
+    + FAILURE_NOTE
+)
+
+
+async def nexus_explain_repository(name: RepositoryName) -> dict[str, Any]:
     return _safe_output(QueryEngine(await _graph()).explain_repository(name))
 
 
+nexus_explain_repository.__doc__ = (
+    "Explain one repository: format, type, the blob store it writes to, the "
+    "cleanup policies applied to it and the group repositories it belongs to. "
+    "Returns an object with an 'error' field if no repository has that name; "
+    "list names with nexus_understand_architecture first. For the components "
+    "stored in the repository use nexus_audit_repository_content."
+    + GRAPH_NOTE
+    + FAILURE_NOTE
+)
+
+
 async def nexus_explain_storage_strategy() -> dict[str, Any]:
-    """Explain how blob stores are used by repositories, with evidence."""
     return _safe_output(QueryEngine(await _graph()).explain_storage_strategy())
 
 
-async def nexus_audit_repository_content(
-    repository: str,
-    max_pages: int = 100,
-    max_components: int = 5000,
-) -> dict[str, Any]:
-    """Collect a bounded complete repository component inventory server-side.
+nexus_explain_storage_strategy.__doc__ = (
+    "List every blob store with its type and the repositories that write to it, "
+    "with relationship evidence. Use it to answer which repositories share "
+    "storage or which blob store is unused; it does not report disk usage, "
+    "which the REST API does not expose." + GRAPH_NOTE + FAILURE_NOTE
+)
 
-    Continuation tokens never leave the server. The result includes every
-    component and asset reached, plus explicit completion and latest-download
-    evidence; incomplete results must not be used for retirement decisions.
-    """
+
+async def nexus_audit_repository_content(
+    repository: RepositoryName,
+    max_pages: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=100,
+            description="Most component pages to read from Nexus (1-100).",
+        ),
+    ] = 100,
+    max_components: Annotated[
+        int,
+        Field(
+            ge=1,
+            le=5000,
+            description="Most components to return (1-5000).",
+        ),
+    ] = 5000,
+) -> dict[str, Any]:
     return _safe_output(
         await audit_repository_content(
             get_client(), repository, max_pages, max_components
@@ -192,49 +247,135 @@ async def nexus_audit_repository_content(
     )
 
 
+nexus_audit_repository_content.__doc__ = (
+    "List the components and assets stored in one repository, with size, last "
+    "modified and last downloaded dates, by paging through the Nexus component "
+    "API on the server. The result states whether the inventory is complete; "
+    "when a page or component limit is reached it is marked incomplete and must "
+    "not be used to decide that content is unused. Use it for cleanup or "
+    "retirement questions about one repository; use nexus_explain_repository "
+    "for its configuration. Slow on large repositories: one request per page."
+    + FAILURE_NOTE
+)
+
+
 async def nexus_generate_inventory_json() -> str:
-    """Generate a structured JSON inventory of all core Nexus objects."""
     return _safe_output(IaCContextGenerator(await _graph()).generate_inventory_json())
 
 
+nexus_generate_inventory_json.__doc__ = (
+    "Export repositories, blob stores, cleanup policies and routing rules as one "
+    "JSON document, plus collector metadata and limitations. Use it to save a "
+    "baseline, feed another tool, or build a declared state for "
+    "nexus_compare_live_state_with_declared_state; for a readable summary use "
+    "nexus_understand_architecture." + GRAPH_NOTE + FAILURE_NOTE
+)
+
+
 async def nexus_generate_architecture_md() -> str:
-    """Generate a high-level architecture overview document (Markdown)."""
     return _safe_output(DocsGenerator(await _graph()).generate_architecture_md())
 
 
+nexus_generate_architecture_md.__doc__ = (
+    "Generate a short Markdown architecture document for the instance: Nexus "
+    "version, repository and blob store counts, and how many repositories each "
+    "blob store serves. Use it when the user wants a document to save or share; for "
+    "questions answered in conversation use nexus_understand_architecture."
+    + GRAPH_NOTE
+    + FAILURE_NOTE
+)
+
+
 async def nexus_generate_repository_catalog_md() -> str:
-    """Generate a detailed repository catalog document (Markdown)."""
     return _safe_output(DocsGenerator(await _graph()).generate_repository_catalog_md())
 
 
+nexus_generate_repository_catalog_md.__doc__ = (
+    "Generate a Markdown catalog with one section per repository: type, format, "
+    "online status, blob store and the groups it belongs to. Use it for a per-repository "
+    "reference document; nexus_generate_architecture_md gives the overview."
+    + GRAPH_NOTE
+    + FAILURE_NOTE
+)
+
+
 async def nexus_detect_architecture_smells() -> list[dict[str, Any]]:
-    """Detect unused resources, offline repositories and configuration
-    inconsistencies with rule-based checks."""
     return _safe_output(OperationalExpert(await _graph()).detect_risks())
 
 
+nexus_detect_architecture_smells.__doc__ = (
+    "Run rule-based checks and return findings with severity, confidence, "
+    "affected objects, evidence and a suggested action. Four rules: blob stores "
+    "no repository uses, group repositories without members, offline "
+    "repositories and cleanup policies applied to no repository. "
+    "Returns an empty list when nothing is found. It is not a security audit; "
+    "for a full Markdown report use nexus_generate_audit_report."
+    + GRAPH_NOTE
+    + FAILURE_NOTE
+)
+
+
 async def nexus_generate_audit_report() -> dict[str, Any]:
-    """Generate the current audit report from available Nexus APIs."""
     return _safe_output(await generate_audit_report(get_client()))
 
 
+nexus_generate_audit_report.__doc__ = (
+    "Generate a configuration audit report: a Markdown document plus structured "
+    "summary counts, the findings of nexus_detect_architecture_smells, blob "
+    "store usage and limitations. Use it when the user asks for an audit or a "
+    "report to keep; use nexus_detect_architecture_smells for findings only. It "
+    "covers REST-visible configuration, not vulnerabilities or a full security "
+    "assessment." + FAILURE_NOTE
+)
+
+
 async def nexus_compare_live_state_with_declared_state(
-    declared_state: dict[str, Any],
+    declared_state: Annotated[
+        dict[str, Any],
+        Field(
+            description="Declared configuration as "
+            '{"repositories": {"<name>": {"format": "maven2", "type": "proxy"}}}. '
+            "Other keys are ignored."
+        ),
+    ],
 ) -> dict[str, Any]:
-    """Detect drift between live Nexus state and a provided declared state."""
     return _safe_output(
         IaCContextGenerator(await _graph()).detect_drift(declared_state)
     )
 
 
+nexus_compare_live_state_with_declared_state.__doc__ = (
+    "Compare live repositories with a declared state, for example one exported "
+    "from Terraform or Puppet data by the user. Returns repositories missing in "
+    "Nexus, repositories present only in Nexus, and repositories whose format or "
+    "type differ. Only name, format and type are compared. Ask the user for the "
+    "declared state before calling; to produce one from the live instance use "
+    "nexus_generate_inventory_json." + GRAPH_NOTE + FAILURE_NOTE
+)
+
+
 async def nexus_openapi_list_operations() -> list[dict[str, Any]]:
-    """List REST operations from the instance's live OpenAPI document."""
     return _safe_output(await OpenApiHelper(get_client()).list_operations())
 
 
+nexus_openapi_list_operations.__doc__ = (
+    "List every REST operation the instance publishes in its OpenAPI document, "
+    "with path, method, operation ID, summary and tags. Use it to check whether "
+    "this Nexus version or edition offers an endpoint; "
+    "nexus_generate_capability_map groups the same operations by domain." + FAILURE_NOTE
+)
+
+
 async def nexus_generate_capability_map() -> dict[str, list[dict[str, str]]]:
-    """Group the instance's REST operations by functional domain."""
     return _safe_output(await OpenApiHelper(get_client()).generate_capability_map())
+
+
+nexus_generate_capability_map.__doc__ = (
+    "Group the instance's REST operations by domain: repositories, blob stores, "
+    "components and assets, tasks, security, system, lifecycle and other. Use "
+    "it for an overview of what the API of this Nexus can do; use "
+    "nexus_openapi_list_operations for the flat list with operation IDs." + FAILURE_NOTE
+)
 
 
 READ_TOOLS: tuple[Callable[..., Awaitable[Any]], ...] = (
@@ -256,31 +397,86 @@ READ_TOOLS: tuple[Callable[..., Awaitable[Any]], ...] = (
 # Gated tools
 
 
-async def nexus_delete_repository(name: str) -> dict[str, Any]:
-    """Delete a repository by name."""
+async def nexus_delete_repository(name: RepositoryName) -> dict[str, Any]:
     return _safe_output(
         await admin.delete_repository(get_client(), get_settings(), name)
     )
 
 
-async def nexus_run_task(task_id: str) -> dict[str, Any]:
-    """Run a scheduled task immediately."""
+nexus_delete_repository.__doc__ = (
+    "Permanently delete a repository and its configuration; stored content of "
+    "a hosted repository is removed with it and cannot be restored through "
+    "Nexus. Confirm the exact name with the user and check group membership "
+    "with nexus_explain_repository first. Listed only in admin mode with write "
+    "tools enabled; fails if the account lacks the delete privilege or the "
+    "repository does not exist."
+)
+
+
+async def nexus_run_task(
+    task_id: Annotated[
+        str,
+        Field(
+            description="Scheduled task ID from the nexus://tasks resource, not "
+            "the task name."
+        ),
+    ],
+) -> dict[str, Any]:
     return _safe_output(await admin.run_task(get_client(), get_settings(), task_id))
 
 
+nexus_run_task.__doc__ = (
+    "Start a scheduled task now, for example a cleanup, compaction or "
+    "rebuild-index task. Cleanup and compaction tasks delete content, so "
+    "confirm with the user. Returns when Nexus accepted the start, not when the "
+    "task finished. Listed only in admin mode with write tools enabled; fails if "
+    "the task does not exist or Nexus refuses to start it."
+)
+
+
 async def nexus_api_call(
-    method: Literal["GET", "HEAD", "POST", "PUT", "DELETE"],
-    path: str,
-    query: dict[str, Any] | None = None,
-    json_body: dict[str, Any] | None = None,
+    method: Annotated[
+        Literal["GET", "HEAD", "POST", "PUT", "DELETE"],
+        Field(
+            description="HTTP method. POST, PUT and DELETE need admin mode "
+            "with write tools enabled."
+        ),
+    ],
+    path: Annotated[
+        str,
+        Field(
+            description="Path under /service/rest/, for example "
+            "'/service/rest/v1/security/realms/active'. Absolute URLs and "
+            "traversal are rejected."
+        ),
+    ],
+    query: Annotated[
+        dict[str, Any] | None,
+        Field(
+            description="Query string parameters, for example "
+            '{"repository": "maven-releases"}.'
+        ),
+    ] = None,
+    json_body: Annotated[
+        dict[str, Any] | None,
+        Field(description="JSON request body for POST or PUT."),
+    ] = None,
 ) -> dict[str, Any]:
-    """Call a Nexus REST endpoint under /service/rest/. Write methods require
-    admin mode with write tools enabled."""
     return _safe_output(
         await raw_api.call_raw_api(
             get_client(), get_settings(), method, path, query, json_body
         )
     )
+
+
+nexus_api_call.__doc__ = (
+    "Call any Nexus REST endpoint when no dedicated tool covers it; find "
+    "endpoints with nexus_openapi_list_operations. Returns the decoded response "
+    "with secrets redacted. Responses larger than "
+    "NEXUS_MCP_MAX_RAW_RESPONSE_BYTES are rejected. Listed only when "
+    "NEXUS_MCP_ENABLE_RAW_API is true; write methods are refused unless admin "
+    "mode and write tools are enabled." + FAILURE_NOTE
+)
 
 
 def writes_enabled(settings: Settings) -> bool:

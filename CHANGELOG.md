@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2026-11-04
+
+- Tool descriptions say what each tool returns, when to use it instead of a sibling tool, and how it fails; every parameter has a schema description, and `nexus_audit_repository_content` limits are in its schema.
+
 ## 0.2.0 - 2026-11-04
 
 - Write tools (`nexus_delete_repository`, `nexus_run_task`) are listed only with `NEXUS_MCP_MODE=admin` and `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`; `nexus_api_call` only with `NEXUS_MCP_ENABLE_RAW_API=true`. Read-only deployments list 12 tools.

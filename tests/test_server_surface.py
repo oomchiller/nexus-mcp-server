@@ -241,3 +241,17 @@ def test_explicit_allowed_hosts_replace_the_default(
     monkeypatch.setenv("NEXUS_ALLOWED_HOSTS", "other.example")
 
     assert Settings().allowed_hosts_list == ["other.example"]
+
+
+@pytest.mark.asyncio
+async def test_every_tool_and_parameter_is_described() -> None:
+    every_tool = settings(
+        NEXUS_MCP_ENABLE_RAW_API=True,
+        NEXUS_MCP_MODE="admin",
+        NEXUS_MCP_ENABLE_WRITE_TOOLS=True,
+    )
+
+    for tool in await create_server(every_tool).list_tools():
+        assert tool.description and len(tool.description) > 200, tool.name
+        for name, schema in tool.inputSchema.get("properties", {}).items():
+            assert schema.get("description"), f"{tool.name}.{name}"

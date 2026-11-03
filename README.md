@@ -48,7 +48,7 @@ docker run --rm -i \
   -e NEXUS_URL=https://nexus.example.com \
   -e NEXUS_USERNAME=readonly-user \
   -e NEXUS_PASSWORD \
-  ghcr.io/oomchiller/nexus-mcp-server:0.2.0
+  ghcr.io/oomchiller/nexus-mcp-server:0.2.1
 ```
 
 Images are published for `linux/amd64` and `linux/arm64`, run as an
@@ -63,7 +63,7 @@ only. Release digests are listed on the
   "mcpServers": {
     "nexus": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/oomchiller/nexus-mcp-server@v0.2.0", "nexus-mcp-server"],
+      "args": ["--from", "git+https://github.com/oomchiller/nexus-mcp-server@v0.2.1", "nexus-mcp-server"],
       "env": {
         "NEXUS_URL": "https://nexus.example.com",
         "NEXUS_USERNAME": "readonly-user",
