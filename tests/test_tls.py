@@ -1,5 +1,5 @@
-from pathlib import Path
 import ssl
+from pathlib import Path
 from typing import Any
 
 import certifi
@@ -22,17 +22,18 @@ def test_ca_bundles_are_unset_by_default(source_env: None) -> None:
     settings = get_settings()
 
     assert settings.nexus_ca_bundle is None
-    assert settings.nexus_target_ca_bundle is None
 
 
-@pytest.mark.parametrize("variable", ["NEXUS_CA_BUNDLE", "NEXUS_TARGET_CA_BUNDLE"])
-def test_valid_ca_bundle_is_accepted(source_env: None, monkeypatch: pytest.MonkeyPatch, variable: str) -> None:
+@pytest.mark.parametrize("variable", ["NEXUS_CA_BUNDLE"])
+def test_valid_ca_bundle_is_accepted(
+    source_env: None, monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
     monkeypatch.setenv(variable, certifi.where())
 
     get_settings()
 
 
-@pytest.mark.parametrize("variable", ["NEXUS_CA_BUNDLE", "NEXUS_TARGET_CA_BUNDLE"])
+@pytest.mark.parametrize("variable", ["NEXUS_CA_BUNDLE"])
 def test_missing_ca_bundle_fails_at_startup_without_secrets(
     source_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, variable: str
 ) -> None:
@@ -60,7 +61,9 @@ def test_ca_bundle_without_certificates_is_rejected(
 
 @pytest.mark.parametrize(
     ("bundle", "verify"),
-    [("NEXUS_CA_BUNDLE", "NEXUS_VERIFY_TLS"), ("NEXUS_TARGET_CA_BUNDLE", "NEXUS_TARGET_VERIFY_TLS")],
+    [
+        ("NEXUS_CA_BUNDLE", "NEXUS_VERIFY_TLS"),
+    ],
 )
 def test_ca_bundle_with_verification_disabled_is_rejected(
     source_env: None, monkeypatch: pytest.MonkeyPatch, bundle: str, verify: str
@@ -75,7 +78,9 @@ def test_ca_bundle_with_verification_disabled_is_rejected(
 
 
 @pytest.mark.asyncio
-async def test_client_verifies_with_the_bundle_context(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_client_verifies_with_the_bundle_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured: dict[str, Any] = {}
     real_client = httpx.AsyncClient
 
@@ -94,7 +99,9 @@ async def test_client_verifies_with_the_bundle_context(monkeypatch: pytest.Monke
 
 
 @pytest.mark.asyncio
-async def test_client_default_verification_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_client_default_verification_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured: dict[str, Any] = {}
     real_client = httpx.AsyncClient
 
@@ -112,4 +119,6 @@ async def test_client_default_verification_is_unchanged(monkeypatch: pytest.Monk
 
 def test_client_rejects_bundle_without_verification() -> None:
     with pytest.raises(ValueError, match="requires TLS verification"):
-        NexusClient("https://nexus.example", verify_tls=False, ca_bundle=certifi.where())
+        NexusClient(
+            "https://nexus.example", verify_tls=False, ca_bundle=certifi.where()
+        )

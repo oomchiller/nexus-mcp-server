@@ -33,7 +33,9 @@ class Nexus370SparseClient:
                     "format": "maven2",
                     "type": "proxy",
                     "url": "http://nexus.example/repository/central",
-                    "attributes": {"proxy": {"remoteUrl": "https://repo1.maven.org/maven2/"}},
+                    "attributes": {
+                        "proxy": {"remoteUrl": "https://repo1.maven.org/maven2/"}
+                    },
                 }
             ]
         if path == "/service/rest/v1/repositories/maven2/proxy/central":
@@ -150,7 +152,9 @@ def test_optional_endpoint_404_does_not_fail_graph_tools() -> None:
     catalog = DocsGenerator(graph).generate_repository_catalog_md()
     inventory = IaCContextGenerator(graph).generate_inventory_json()
 
-    assert architecture["findings"][0]["details"][0]["managed_repositories"] == ["central"]
+    assert architecture["findings"][0]["details"][0]["managed_repositories"] == [
+        "central"
+    ]
     assert "## Limitations" in catalog
     assert '"metadata"' in inventory
     assert "security_privileges unavailable" in "\n".join(graph.metadata["limitations"])
@@ -171,6 +175,22 @@ def test_empty_repository_inventory_with_other_data_warns_permission_filtered() 
 def test_repository_detail_creates_blobstore_relationship() -> None:
     graph = asyncio.run(build_knowledge_graph(Nexus370SparseClient()))  # type: ignore[arg-type]
 
-    relationships = graph.get_outgoing_relationships("repo:central", RelationshipType.USES_BLOBSTORE)
+    relationships = graph.get_outgoing_relationships(
+        "repo:central", RelationshipType.USES_BLOBSTORE
+    )
     assert len(relationships) == 1
     assert relationships[0].target_id == "blobstore:default"
+
+
+def test_architecture_summary_counts_repositories_and_storage() -> None:
+    graph = asyncio.run(build_knowledge_graph(Nexus370SparseClient()))  # type: ignore[arg-type]
+
+    summary = QueryEngine(graph).summarize_architecture()
+    details = summary["findings"][0]["details"]
+
+    assert summary["summary"].startswith("1 repositories in 1 formats")
+    assert details["repositories_by_format_and_type"] == {"maven2/proxy": 1}
+    assert sum(details["blobstore_repository_counts"].values()) == 1
+    assert details["group_members"] == {}
+    assert details["offline_repositories"] == []
+    assert details["entity_counts"]["Repository"] == 1

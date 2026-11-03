@@ -127,12 +127,12 @@ Rationale:
 Enforcement:
 
 - Both switches default to `true`, so existing clients keep every prompt and resource.
-- Tools are always registered; their names and schemas do not depend on these switches.
+- Tools are always registered; their names and schemas do not depend on these switches. (Since 0.2.0 gated tools depend on their own settings; see "Gated Tools Are Not Listed".)
 - Resources and prompts are registered in `main()` from settings, not at import time.
 
 Tradeoff:
 
-- Embedders that import `server.mcp` without calling `main()` must call `register_optional_capabilities()` themselves to get resources and prompts.
+- Embedders build the server with `create_server(settings)`, which registers tools, resources and prompts from the same settings.
 
 Consequence:
 
@@ -147,11 +147,44 @@ Rationale:
 Enforcement:
 
 - Tool names and schemas stay stable within 0.x patch releases.
-- Unregistered helpers stay internal until they have tests, bounds and a defined use case (`docs/HIDDEN_FUNCTIONALITY.md`).
+- Unregistered helpers stay internal until they have tests, bounds and a defined use case. Since 0.2.0 unused helpers are removed rather than kept unregistered.
 
 Consequence:
 
 - Adding a tool is a minor release; renaming or removing one is called out in `CHANGELOG.md`.
+
+## Decision: Gated Tools Are Not Listed
+
+Status: accepted for 0.2.0; supersedes the always-registered tool surface of 0.1.x.
+
+Rationale:
+
+- Agents choose tools from `tools/list`. A tool that is listed but refuses at runtime still invites calls, retries and prompt-injection attempts.
+- Registries and clients rate servers by tool annotations; hosts use them to warn before destructive calls.
+
+Enforcement:
+
+- Read tools are always listed with explicit `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
+- `nexus_api_call` is listed only with `NEXUS_MCP_ENABLE_RAW_API=true`; `nexus_delete_repository` and `nexus_run_task` only with `NEXUS_MCP_MODE=admin` and `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`.
+- `safety.py` checks stay in the tool implementations as a second barrier.
+- The server starts without `NEXUS_URL`; calls report the missing configuration.
+
+Consequence:
+
+- Read-only deployments see 12 tools instead of 17 (two read tools were also removed; see "No Hollow IaC Or Migration Surface"). Clients that pinned names of gated tools must enable them explicitly.
+
+## Decision: No Hollow IaC Or Migration Surface
+
+Status: accepted for 0.2.0.
+
+Rationale:
+
+- `nexus_generate_terraform_context` and `nexus_generate_puppet_context` returned three fields per repository in shapes no Terraform provider or Puppet module consumes; `nexus_generate_inventory_json` already exports the same data.
+- Migration and source/target comparison helpers were never registered, untested through MCP, and carried a second set of `NEXUS_TARGET_*` credentials.
+
+Consequence:
+
+- Both IaC context tools, the migration, comparison and asset helpers, and the `NEXUS_TARGET_*` and `NEXUS_MCP_MAX_PAGE_SIZE` settings are removed. A future migration tool starts from a concrete use case and tests.
 
 ## Decision: Evidence-Based Findings
 

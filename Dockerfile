@@ -18,7 +18,8 @@ FROM python:3.14-slim-bookworm
 
 LABEL org.opencontainers.image.source="https://github.com/oomchiller/nexus-mcp-server" \
       org.opencontainers.image.description="MCP server for Sonatype Nexus Repository Manager" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      io.modelcontextprotocol.server.name="io.github.oomchiller/nexus-mcp-server"
 
 RUN groupadd --system mcp \
     && useradd --system --gid mcp --home-dir /nonexistent --shell /usr/sbin/nologin mcp

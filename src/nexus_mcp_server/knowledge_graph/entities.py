@@ -1,6 +1,8 @@
 from enum import Enum
-from typing import Any, Dict
+from typing import Any
+
 from pydantic import BaseModel, Field
+
 
 class EntityType(str, Enum):
     INSTANCE = "NexusInstance"
@@ -14,11 +16,13 @@ class EntityType(str, Enum):
     USER = "User"
     CONTENT_SELECTOR = "ContentSelector"
 
+
 class GraphEntity(BaseModel):
     id: str  # Unique identifier within the graph (e.g., "repo:maven-central")
     type: EntityType
     name: str
-    properties: Dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+
 
 class RelationshipType(str, Enum):
     USES_BLOBSTORE = "USES_BLOBSTORE"
@@ -30,8 +34,9 @@ class RelationshipType(str, Enum):
     RUNS_TASK = "RUNS_TASK"
     MANAGED_BY = "MANAGED_BY"
 
+
 class GraphRelationship(BaseModel):
     source_id: str
     target_id: str
     type: RelationshipType
-    properties: Dict[str, Any] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)

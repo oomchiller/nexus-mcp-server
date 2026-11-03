@@ -1,13 +1,23 @@
-from typing import Any, List, Optional, Dict
+from typing import Any
 from urllib.parse import quote
+
 from ..errors import NexusApiError, NexusNotFoundError
-from ..nexus_client import NexusClient
 from ..models import Repository
+from ..nexus_client import NexusClient
 
 
-def _merge_repository_attributes(summary: Repository, details: dict[str, Any]) -> Repository:
+def _merge_repository_attributes(
+    summary: Repository, details: dict[str, Any]
+) -> Repository:
     attributes = dict(summary.attributes)
-    for key in ("storage", "group", "cleanup", "proxy", "routingRule", "routingRuleName"):
+    for key in (
+        "storage",
+        "group",
+        "cleanup",
+        "proxy",
+        "routingRule",
+        "routingRuleName",
+    ):
         if key in details:
             attributes[key] = details[key]
 
@@ -20,11 +30,10 @@ def _merge_repository_attributes(summary: Repository, details: dict[str, Any]) -
         attributes=attributes,
     )
 
+
 async def list_repositories(
-    client: NexusClient,
-    format: Optional[str] = None,
-    repository_type: Optional[str] = None
-) -> List[Repository]:
+    client: NexusClient, format: str | None = None, repository_type: str | None = None
+) -> list[Repository]:
     """List all repositories with optional filtering."""
     data = await client.request("GET", "/service/rest/v1/repositories")
     repos = []
@@ -34,25 +43,28 @@ async def list_repositories(
         if repository_type and item.get("type") != repository_type:
             continue
 
-        repos.append(Repository(
-            name=item["name"],
-            format=item.get("format", "unknown"),
-            type=item.get("type", "unknown"),
-            url=item.get("url"),
-            online=item.get("online", True),
-            attributes=item.get("attributes") or {}
-        ))
+        repos.append(
+            Repository(
+                name=item["name"],
+                format=item.get("format", "unknown"),
+                type=item.get("type", "unknown"),
+                url=item.get("url"),
+                online=item.get("online", True),
+                attributes=item.get("attributes") or {},
+            )
+        )
     return repos
 
 
 async def enrich_repositories_with_details(
     client: NexusClient,
-    repositories: List[Repository],
+    repositories: list[Repository],
     available_paths: set[str],
-) -> List[Repository]:
+) -> list[Repository]:
     """Fetch format/type repository details when supported by this Nexus version."""
     detail_paths = {
-        path for path in available_paths
+        path
+        for path in available_paths
         if path.startswith("/v1/repositories/") and path.count("/") >= 4
     }
     if not detail_paths:
@@ -96,7 +108,8 @@ def _repository_detail_path(repo: Repository, available_paths: set[str]) -> str 
         return f"/service/rest{concrete}"
     return None
 
-async def get_repository(client: NexusClient, name: str) -> Optional[Repository]:
+
+async def get_repository(client: NexusClient, name: str) -> Repository | None:
     """Get a specific repository by name."""
     # Nexus doesn't have a direct /repositories/{name} GET in v1 usually,
     # we might have to find it in the list or check generic settings if available.
@@ -107,22 +120,28 @@ async def get_repository(client: NexusClient, name: str) -> Optional[Repository]
             return r
     return None
 
-async def find_repositories_by_type(client: NexusClient, rtype: str) -> List[Repository]:
+
+async def find_repositories_by_type(
+    client: NexusClient, rtype: str
+) -> list[Repository]:
     """Find repositories by type (hosted, proxy, group)."""
     return await list_repositories(client, repository_type=rtype)
 
-async def find_hosted_repositories(client: NexusClient) -> Dict[str, List[Repository]]:
+
+async def find_hosted_repositories(client: NexusClient) -> dict[str, list[Repository]]:
     """Find hosted repositories grouped by format."""
     repos = await find_repositories_by_type(client, "hosted")
-    grouped: Dict[str, List[Repository]] = {}
+    grouped: dict[str, list[Repository]] = {}
     for r in repos:
         grouped.setdefault(r.format, []).append(r)
     return grouped
 
-async def find_proxy_repositories(client: NexusClient) -> List[Repository]:
+
+async def find_proxy_repositories(client: NexusClient) -> list[Repository]:
     """Find proxy repositories."""
     return await find_repositories_by_type(client, "proxy")
 
-async def find_group_repositories(client: NexusClient) -> List[Repository]:
+
+async def find_group_repositories(client: NexusClient) -> list[Repository]:
     """Find group repositories."""
     return await find_repositories_by_type(client, "group")

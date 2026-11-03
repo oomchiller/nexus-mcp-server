@@ -5,10 +5,24 @@ import httpx
 from pydantic import ValidationError
 
 from ..errors import NexusApiError, NexusMcpError
-from ..models import BlobStore, CleanupPolicy, ContentSelector, NexusTask, Privilege, Repository, Role, RoutingRule, User
+from ..models import (
+    BlobStore,
+    CleanupPolicy,
+    ContentSelector,
+    NexusTask,
+    Privilege,
+    Repository,
+    Role,
+    RoutingRule,
+    User,
+)
 from ..nexus_client import NexusClient
 from ..tools.blobstores import list_blobstores
-from ..tools.config_objects import list_cleanup_policies, list_content_selectors, list_routing_rules
+from ..tools.config_objects import (
+    list_cleanup_policies,
+    list_content_selectors,
+    list_routing_rules,
+)
 from ..tools.repositories import enrich_repositories_with_details, list_repositories
 from ..tools.security import list_privileges, list_roles, list_users
 from ..tools.system import get_system_status
@@ -93,7 +107,13 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
         available_paths=available_paths,
     )
     for p_item in policies:
-        graph.add_entity(GraphEntity(id=f"policy:{p_item.name}", type=EntityType.CLEANUP_POLICY, name=p_item.name))
+        graph.add_entity(
+            GraphEntity(
+                id=f"policy:{p_item.name}",
+                type=EntityType.CLEANUP_POLICY,
+                name=p_item.name,
+            )
+        )
 
     rules: list[RoutingRule] = await _run_collector(
         graph,
@@ -124,7 +144,13 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
         available_paths=available_paths,
     )
     for s_item in selectors:
-        graph.add_entity(GraphEntity(id=f"selector:{s_item.name}", type=EntityType.CONTENT_SELECTOR, name=s_item.name))
+        graph.add_entity(
+            GraphEntity(
+                id=f"selector:{s_item.name}",
+                type=EntityType.CONTENT_SELECTOR,
+                name=s_item.name,
+            )
+        )
 
     repos: list[Repository] = await _run_collector(
         graph,
@@ -153,24 +179,41 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
                 id=repo_id,
                 type=EntityType.REPOSITORY,
                 name=repo.name,
-                properties={"format": repo.format, "type": repo.type, "online": repo.online, "url": repo.url},
+                properties={
+                    "format": repo.format,
+                    "type": repo.type,
+                    "online": repo.online,
+                    "url": repo.url,
+                },
             )
         )
         graph.add_relationship(
-            GraphRelationship(source_id=instance_id, target_id=repo_id, type=RelationshipType.MANAGED_BY)
+            GraphRelationship(
+                source_id=instance_id,
+                target_id=repo_id,
+                type=RelationshipType.MANAGED_BY,
+            )
         )
 
         attrs = repo.attributes
         bs_name = _blobstore_name(attrs)
         if bs_name:
             graph.add_relationship(
-                GraphRelationship(source_id=repo_id, target_id=f"blobstore:{bs_name}", type=RelationshipType.USES_BLOBSTORE)
+                GraphRelationship(
+                    source_id=repo_id,
+                    target_id=f"blobstore:{bs_name}",
+                    type=RelationshipType.USES_BLOBSTORE,
+                )
             )
 
         if repo.type == "group":
             for member in (attrs.get("group") or {}).get("memberNames", []):
                 graph.add_relationship(
-                    GraphRelationship(source_id=repo_id, target_id=f"repo:{member}", type=RelationshipType.MEMBER_OF_GROUP)
+                    GraphRelationship(
+                        source_id=repo_id,
+                        target_id=f"repo:{member}",
+                        type=RelationshipType.MEMBER_OF_GROUP,
+                    )
                 )
 
         for policy_name in (attrs.get("cleanup") or {}).get("policyNames", []):
@@ -182,10 +225,18 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
                 )
             )
 
-        rule_name = (attrs.get("routing") or {}).get("name") or attrs.get("routingRuleName") or attrs.get("routingRule")
+        rule_name = (
+            (attrs.get("routing") or {}).get("name")
+            or attrs.get("routingRuleName")
+            or attrs.get("routingRule")
+        )
         if rule_name:
             graph.add_relationship(
-                GraphRelationship(source_id=repo_id, target_id=f"rule:{rule_name}", type=RelationshipType.USES_ROUTING_RULE)
+                GraphRelationship(
+                    source_id=repo_id,
+                    target_id=f"rule:{rule_name}",
+                    type=RelationshipType.USES_ROUTING_RULE,
+                )
             )
 
     privs: list[Privilege] = await _run_collector(
@@ -221,11 +272,19 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
         graph.add_entity(GraphEntity(id=role_id, type=EntityType.ROLE, name=role.name))
         for p_name in role.privileges:
             graph.add_relationship(
-                GraphRelationship(source_id=role_id, target_id=f"privilege:{p_name}", type=RelationshipType.HAS_PRIVILEGE)
+                GraphRelationship(
+                    source_id=role_id,
+                    target_id=f"privilege:{p_name}",
+                    type=RelationshipType.HAS_PRIVILEGE,
+                )
             )
         for sr_name in role.roles:
             graph.add_relationship(
-                GraphRelationship(source_id=role_id, target_id=f"role:{sr_name}", type=RelationshipType.ASSIGNED_ROLE)
+                GraphRelationship(
+                    source_id=role_id,
+                    target_id=f"role:{sr_name}",
+                    type=RelationshipType.ASSIGNED_ROLE,
+                )
             )
 
     users: list[User] = await _run_collector(
@@ -239,10 +298,21 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
     )
     for user in users:
         user_id = f"user:{user.userId}"
-        graph.add_entity(GraphEntity(id=user_id, type=EntityType.USER, name=user.userId, properties={"status": user.status}))
+        graph.add_entity(
+            GraphEntity(
+                id=user_id,
+                type=EntityType.USER,
+                name=user.userId,
+                properties={"status": user.status},
+            )
+        )
         for r_name in user.roles:
             graph.add_relationship(
-                GraphRelationship(source_id=user_id, target_id=f"role:{r_name}", type=RelationshipType.ASSIGNED_ROLE)
+                GraphRelationship(
+                    source_id=user_id,
+                    target_id=f"role:{r_name}",
+                    type=RelationshipType.ASSIGNED_ROLE,
+                )
             )
 
     tasks: list[NexusTask] = await _run_collector(
@@ -264,7 +334,13 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
                 properties={"type": task.type, "status": task.status},
             )
         )
-        graph.add_relationship(GraphRelationship(source_id=instance_id, target_id=task_id, type=RelationshipType.RUNS_TASK))
+        graph.add_relationship(
+            GraphRelationship(
+                source_id=instance_id,
+                target_id=task_id,
+                type=RelationshipType.RUNS_TASK,
+            )
+        )
 
     if not repos and any((blobs, privs, roles, users, tasks)):
         message = (
@@ -277,7 +353,9 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
     return graph
 
 
-async def _discover_capabilities(client: NexusClient, graph: KnowledgeGraph) -> dict[str, Any]:
+async def _discover_capabilities(
+    client: NexusClient, graph: KnowledgeGraph
+) -> dict[str, Any]:
     try:
         swagger = await client.request("GET", "/service/rest/swagger.json")
     except NexusApiError as exc:
@@ -292,7 +370,9 @@ async def _discover_capabilities(client: NexusClient, graph: KnowledgeGraph) -> 
     paths = sorted(swagger.get("paths", {}).keys()) if isinstance(swagger, dict) else []
     capabilities = {
         "openapi_available": True,
-        "version": swagger.get("info", {}).get("version") if isinstance(swagger, dict) else None,
+        "version": swagger.get("info", {}).get("version")
+        if isinstance(swagger, dict)
+        else None,
         "paths": paths,
     }
     graph.metadata["capabilities"] = capabilities
@@ -309,7 +389,11 @@ async def _run_collector(
     required_paths: tuple[str, ...] = (),
     available_paths: set[str] | None = None,
 ) -> Any:
-    if available_paths and required_paths and not any(path in available_paths for path in required_paths):
+    if (
+        available_paths
+        and required_paths
+        and not any(path in available_paths for path in required_paths)
+    ):
         message = f"{name} skipped: none of {', '.join(required_paths)} is advertised by Nexus OpenAPI."
         graph.record_collector(name, kind, "skipped", message)
         graph.add_limitation(message)

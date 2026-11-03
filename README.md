@@ -1,308 +1,176 @@
 # Sonatype Nexus MCP Server
 
-Python MCP server for Sonatype Nexus Repository Manager 3.x.
+[![CI](https://github.com/oomchiller/nexus-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/oomchiller/nexus-mcp-server/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/oomchiller/nexus-mcp-server)](https://github.com/oomchiller/nexus-mcp-server/releases)
+[![License](https://img.shields.io/github/license/oomchiller/nexus-mcp-server)](LICENSE)
 
-It exposes Nexus inventory, configuration context, audit findings, documentation output, IaC context, migration helpers, and guarded administrative actions to MCP clients.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI
+assistants inspect, audit and document a Sonatype Nexus Repository Manager 3.x
+instance. It is read-only by default; administrative tools are not even listed
+unless you enable them.
 
-This project is Nexus-specific. It is not a CMDB, generic infrastructure framework, or multi-provider abstraction layer.
-
-## What It Does
-
-- Reads Nexus repositories, blob stores, tasks, cleanup policies, routing rules, content selectors, users, roles, and privileges when the configured Nexus account can access those APIs.
-- Builds a Nexus-specific in-memory graph for relationships such as repository-to-blobstore, group membership, cleanup policies, roles, and privileges.
-- Exposes MCP resources for common live inventory.
-- Exposes MCP tools for explanation, audit, documentation generation, IaC context, OpenAPI discovery, raw API access, and guarded admin actions.
-- Keeps invasive operations disabled unless both admin mode and write-tool enablement are configured.
-
-## Current Status
-
-The server is usable for read-only Nexus observation, inventory, graph-derived explanations, limited configuration audits, documentation generation, and basic IaC context generation.
-
-Current release: 0.1.0, public beta. See [CHANGELOG.md](CHANGELOG.md).
-
-Known limitations are tracked in [ROADMAP.md](ROADMAP.md):
-
-- Some helper functions are implemented as internal code but are intentionally not exposed as MCP tools.
-- Audit output is evidence-based but limited to REST-visible configuration and graph-derived operational findings.
-- Token authentication is not implemented.
-- Used in production in read-only mode on Nexus Pro 3.96.1-01; partially verified on OSS 3.70; OSS 3.90 and 3.92 are inferred. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-## Installation
-
-```bash
-uv sync
-uv run nexus-mcp-server \
-  --transport stdio \
-  --nexus-url https://nexus.example.com \
-  --nexus-username readonly-user
+```mermaid
+flowchart LR
+    AI[MCP client] <-->|stdio / Streamable HTTP| Server[nexus-mcp-server]
+    Server <-->|REST API| Nexus[Nexus Repository 3.x]
 ```
 
-Alternative module entrypoint:
+## Features
 
-```bash
-uv run python -m nexus_mcp_server
-```
+- Inventory of repositories, blob stores, tasks, cleanup policies, routing
+  rules, content selectors, users, roles and privileges, as far as the
+  configured account can see them.
+- A relationship graph (repository → blob store, group → members, repository →
+  cleanup policy, role → privilege) behind architecture explanations, risk
+  checks and generated Markdown documentation.
+- Bounded full-content audit of one repository, with completion evidence.
+- Drift check of repositories against a declared state.
+- OpenAPI discovery of the instance's REST operations.
+- Every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+  `openWorldHint`; outputs and logs redact the configured password and
+  secret-looking keys.
+- Starts without configuration, so clients and registries can list its tools;
+  calls then report what is missing.
 
-Package entrypoint after installation:
+Used in production in read-only mode on Nexus Pro 3.96.1-01; partially
+verified on OSS 3.70. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
-```bash
-nexus-mcp-server
-```
+## Quick start
 
-## Configuration
+The server is listed in the [MCP Registry](https://registry.modelcontextprotocol.io)
+as `io.github.oomchiller/nexus-mcp-server`; registry-aware clients can install
+it from there. Manual setup:
 
-Set environment variables or create a local `.env` file.
-
-```bash
-NEXUS_URL=https://nexus.example.com
-NEXUS_USERNAME=readonly-user
-NEXUS_PASSWORD=change-me
-NEXUS_ALLOWED_HOSTS=nexus.example.com
-NEXUS_MCP_MODE=readonly
-NEXUS_MCP_ENABLE_RAW_API=false
-NEXUS_MCP_ENABLE_WRITE_TOOLS=false
-```
-
-Supported variables:
-
-| Variable | Description | Default |
-| --- | --- | --- |
-| `NEXUS_URL` | Source Nexus base URL | required |
-| `NEXUS_USERNAME` | Username for Basic Auth | unset |
-| `NEXUS_PASSWORD` | Password for Basic Auth | unset |
-| `NEXUS_VERIFY_TLS` | Verify source TLS certificates | `true` |
-| `NEXUS_CA_BUNDLE` | PEM file of CA certificates to trust for the source instead of the bundled public roots; needs `NEXUS_VERIFY_TLS=true` | unset |
-| `NEXUS_TIMEOUT_SECONDS` | HTTP timeout in seconds | `30` |
-| `NEXUS_ALLOWED_HOSTS` | Comma-separated allowed Nexus hostnames | `localhost,127.0.0.1` |
-| `NEXUS_TARGET_URL` | Optional target Nexus URL for comparison code paths | unset |
-| `NEXUS_TARGET_USERNAME` | Optional target Basic Auth username | unset |
-| `NEXUS_TARGET_PASSWORD` | Optional target Basic Auth password | unset |
-| `NEXUS_TARGET_VERIFY_TLS` | Verify target TLS certificates | `true` |
-| `NEXUS_TARGET_CA_BUNDLE` | PEM file of CA certificates to trust for the target | unset |
-| `NEXUS_LOG_LEVEL` | Python log level | `INFO` |
-| `NEXUS_MCP_MODE` | `readonly`, `audit`, or `admin` | `readonly` |
-| `NEXUS_MCP_ENABLE_RAW_API` | Enable `nexus_api_call` | `false` |
-| `NEXUS_MCP_RAW_API_GET_ONLY` | Reject every raw API method except `GET` | `false` |
-| `NEXUS_MCP_ENABLE_WRITE_TOOLS` | Allow write execution in admin mode | `false` |
-| `NEXUS_MCP_ENABLE_PROMPTS` | Register MCP prompts | `true` |
-| `NEXUS_MCP_ENABLE_RESOURCES` | Register MCP resources | `true` |
-| `NEXUS_MCP_MAX_PAGE_SIZE` | Configured page-size limit | `100` |
-| `NEXUS_MCP_MAX_RAW_RESPONSE_BYTES` | Max response size enforced by client | `1048576` |
-
-Authentication currently implemented in code:
-
-- Basic Auth with `NEXUS_USERNAME` and `NEXUS_PASSWORD`.
-
-Not implemented:
-
-- Bearer token authentication.
-- Nexus user-token authentication.
-
-Every setting, including the instance URL, username, TLS verification and
-allowed hosts, can be supplied through the environment alone; no command-line
-arguments are required.
-
-### Tools-only mode
-
-Gateways that run several instances of this server side by side, such as the
-Docker MCP Gateway, prefix tool names per server but not prompt names or
-resource URIs, so a second instance fails with a prompt or resource name
-collision. Disable both to expose tools only:
-
-```bash
-NEXUS_MCP_ENABLE_PROMPTS=false
-NEXUS_MCP_ENABLE_RESOURCES=false
-```
-
-Tool names and schemas are the same in every mode.
-
-### Command-line options
-
-CLI connection options override the corresponding environment variables:
-
-```text
---transport {stdio,sse,streamable-http}
---nexus-url URL
---nexus-username USERNAME
---verify-ssl / --no-verify-ssl
---ca-bundle PATH
-```
-
-The server does not read `SSL_CERT_FILE` or the system trust store. For a
-Nexus behind a private CA, set `NEXUS_CA_BUNDLE` to a PEM file with that CA
-(the full bundle replaces the public roots) rather than disabling verification.
-An unreadable bundle, or a bundle with verification disabled, stops the server
-at startup.
-
-Keep `NEXUS_PASSWORD` in the environment instead of placing it in command-line
-arguments, where it may be visible in process listings.
-
-## Container Image
-
-Release images are published to GitHub Container Registry for `linux/amd64`
-and `linux/arm64`. They run over stdio as an unprivileged user and are
-configured entirely through the environment:
+### Container
 
 ```bash
 docker run --rm -i \
   -e NEXUS_URL=https://nexus.example.com \
   -e NEXUS_USERNAME=readonly-user \
   -e NEXUS_PASSWORD \
-  -e NEXUS_ALLOWED_HOSTS=nexus.example.com \
-  -e NEXUS_MCP_ENABLE_PROMPTS=false \
-  -e NEXUS_MCP_ENABLE_RESOURCES=false \
-  ghcr.io/oomchiller/nexus-mcp-server:0.1.0
+  ghcr.io/oomchiller/nexus-mcp-server:0.2.0
 ```
 
-To build the same image locally from `uv.lock`: `docker build -t nexus-mcp-server .`
+Images are published for `linux/amd64` and `linux/arm64`, run as an
+unprivileged user over stdio, and are configured through the environment
+only. Release digests are listed on the
+[releases page](https://github.com/oomchiller/nexus-mcp-server/releases).
 
-The image defaults to `readonly` mode with write tools disabled.
-
-## MCP Client Examples
-
-Claude Desktop style configuration:
+### Local process
 
 ```json
 {
   "mcpServers": {
     "nexus": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/path/to/nexus-mcp-server",
-        "run",
-        "nexus-mcp-server",
-        "--transport",
-        "stdio",
-        "--nexus-url",
-        "https://nexus.example.com",
-        "--nexus-username",
-        "readonly-user"
-      ],
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/oomchiller/nexus-mcp-server@v0.2.0", "nexus-mcp-server"],
       "env": {
-        "NEXUS_PASSWORD": "change-me",
-        "NEXUS_ALLOWED_HOSTS": "nexus.example.com",
-        "NEXUS_MCP_MODE": "readonly"
+        "NEXUS_URL": "https://nexus.example.com",
+        "NEXUS_USERNAME": "readonly-user",
+        "NEXUS_PASSWORD": "change-me"
       }
     }
   }
 }
 ```
 
-Codex CLI configuration is available in `examples/codex-mcp.example.toml`.
+More client examples (Claude Desktop, Codex CLI, Gemini CLI) are in
+[examples/](examples/).
 
-Gemini CLI style configuration also depends on the local Gemini MCP config format. Use the same stdio command and environment values.
+## Configuration
 
-## Safety Model
+Settings come from the environment or a `.env` file in the working directory.
 
-Modes:
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NEXUS_URL` | unset | Nexus base URL. Without it the server starts, and calls report that Nexus is not configured. |
+| `NEXUS_USERNAME` / `NEXUS_PASSWORD` | unset | Basic authentication. Use a read-only Nexus account. |
+| `NEXUS_VERIFY_TLS` | `true` | Verify the Nexus TLS certificate. |
+| `NEXUS_CA_BUNDLE` | unset | PEM file of CA certificates to trust instead of the public roots; needs `NEXUS_VERIFY_TLS=true`. |
+| `NEXUS_TIMEOUT_SECONDS` | `30` | HTTP timeout. |
+| `NEXUS_ALLOWED_HOSTS` | host of `NEXUS_URL` | Comma-separated hosts the client may contact. |
+| `NEXUS_LOG_LEVEL` | `INFO` | Log level (stderr). |
+| `NEXUS_MCP_MODE` | `readonly` | `readonly`, `audit` (same gates as `readonly`) or `admin`. |
+| `NEXUS_MCP_ENABLE_WRITE_TOOLS` | `false` | With `admin`, lists and allows the write tools. |
+| `NEXUS_MCP_ENABLE_RAW_API` | `false` | Lists `nexus_api_call`. |
+| `NEXUS_MCP_RAW_API_GET_ONLY` | `false` | Restrict `nexus_api_call` to `GET`. |
+| `NEXUS_MCP_MAX_RAW_RESPONSE_BYTES` | `1048576` | Largest Nexus response accepted. |
+| `NEXUS_MCP_GRAPH_TTL_SECONDS` | `60` | How long graph tools reuse one Knowledge Graph build; `0` rebuilds on every call. |
+| `NEXUS_MCP_ENABLE_PROMPTS` | `true` | Register prompts. |
+| `NEXUS_MCP_ENABLE_RESOURCES` | `true` | Register resources. |
 
-| Mode | Behavior |
+Token authentication is not implemented.
+
+The server does not read `SSL_CERT_FILE` or the system trust store. For a
+Nexus behind a private CA, set `NEXUS_CA_BUNDLE` rather than disabling
+verification. An unreadable bundle, or a bundle with verification disabled,
+stops the server at startup.
+
+Gateways that run several instances side by side and prefix only tool names
+(Docker MCP Gateway) should set `NEXUS_MCP_ENABLE_PROMPTS=false` and
+`NEXUS_MCP_ENABLE_RESOURCES=false`.
+
+### Command line
+
+```text
+--transport {stdio,sse,streamable-http}   default stdio
+--host HOST / --port PORT                 HTTP bind, default 127.0.0.1:8000, no authentication
+--nexus-url URL                           overrides NEXUS_URL
+--nexus-username USERNAME                 overrides NEXUS_USERNAME
+--verify-ssl / --no-verify-ssl            overrides NEXUS_VERIFY_TLS
+--ca-bundle PATH                          overrides NEXUS_CA_BUNDLE
+```
+
+Keep `NEXUS_PASSWORD` in the environment, not on the command line.
+
+## Tools
+
+| Group | Tools |
 | --- | --- |
-| `readonly` | Rejects `POST`, `PUT`, and `DELETE`. |
-| `audit` | Rejects `POST`, `PUT`, and `DELETE`; currently no extra enforcement distinction from `readonly`. |
-| `admin` | Allows writes only when `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`. |
+| Explanation | `nexus_understand_architecture`, `nexus_explain_repository`, `nexus_explain_storage_strategy` |
+| Inventory and documentation | `nexus_generate_inventory_json`, `nexus_generate_architecture_md`, `nexus_generate_repository_catalog_md`, `nexus_audit_repository_content` |
+| Audit | `nexus_detect_architecture_smells`, `nexus_generate_audit_report` |
+| Drift | `nexus_compare_live_state_with_declared_state` |
+| OpenAPI | `nexus_openapi_list_operations`, `nexus_generate_capability_map` |
 
-Guardrails:
+Listed only when enabled:
 
-- Raw API is disabled unless `NEXUS_MCP_ENABLE_RAW_API=true`.
-- Raw API paths are decoded, canonicalized, and restricted to `/service/rest/`.
-- Configured source and target Nexus base URLs must match `NEXUS_ALLOWED_HOSTS`.
-- Write tools fail closed unless admin mode and write enablement are both set.
-- Admin tool path parameters are URL encoded before requests are made.
-- Log and output redaction masks configured source/target password values and common secret-bearing keys.
-
-Known remaining risks:
-
-- Redaction is a safety boundary, not a substitute for least-privilege Nexus accounts.
-- Optional Nexus endpoints can be unavailable because of version, edition, or permissions. Graph tools report these gaps as limitations instead of failing for optional collectors.
-
-## MCP Resources
-
-- `nexus://instance/summary`
-- `nexus://repositories`
-- `nexus://blobstores`
-- `nexus://tasks`
-- `nexus://cleanup-policies`
-- `nexus://security/summary`
-- `nexus://architecture`
-- `nexus://knowledge_graph`
-
-## MCP Tools
-
-Explanation and graph:
-
-- `nexus_understand_architecture`
-- `nexus_explain_repository`
-- `nexus_explain_storage_strategy`
-
-Inventory and documentation:
-
-- `nexus_generate_inventory_json`
-- `nexus_generate_architecture_md`
-- `nexus_generate_repository_catalog_md`
-
-Audit:
-
-- `nexus_detect_architecture_smells`
-- `nexus_generate_audit_report`
-
-IaC:
-
-- `nexus_generate_terraform_context`
-- `nexus_generate_puppet_context`
-- `nexus_compare_live_state_with_declared_state`
-
-OpenAPI:
-
-- `nexus_openapi_list_operations`
-- `nexus_generate_capability_map`
-
-Admin and raw API:
-
-- `nexus_delete_repository`
-- `nexus_run_task`
-- `nexus_api_call`
-
-## Real-World Questions
-
-| Question | Current support |
+| Tool | Requires |
 | --- | --- |
-| What repositories exist? | Yes, through `nexus://repositories` and raw `/service/rest/v1/repositories`. |
-| What blob stores exist? | Yes, through `nexus://blobstores`. |
-| Which repositories appear unused? | Not directly implemented. Asset/component inspection helpers exist but are not registered as MCP tools. |
-| Which blob stores appear unused? | Yes, graph-derived `nexus_detect_architecture_smells`. |
-| How is storage organized? | Yes, `nexus_explain_storage_strategy`, when repository detail endpoints expose storage metadata. |
-| How does live state differ from Terraform/Puppet? | Partially. Current drift compares repository name, format, and type only. |
-| What are the operational risks? | Partially. Current risk rules cover a small set of graph smells. |
-| Is the environment ready for migration? | Partially. Migration helper code exists but is not exposed as a first-class MCP tool. |
-| What changed since the last inventory? | Not implemented. Requires saved baseline input or persistence. |
-| How should documentation be updated? | Partially. Markdown generators can produce current architecture/catalog artifacts. |
+| `nexus_api_call` | `NEXUS_MCP_ENABLE_RAW_API=true`; paths are canonicalized and restricted to `/service/rest/`. |
+| `nexus_delete_repository`, `nexus_run_task` | `NEXUS_MCP_MODE=admin` and `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`. |
 
-## Documentation
+Resources: `nexus://instance/summary`, `nexus://repositories`,
+`nexus://blobstores`, `nexus://tasks`, `nexus://cleanup-policies`,
+`nexus://security/summary`, `nexus://architecture`, `nexus://knowledge_graph`.
+Prompts: `nexus_audit_prompt`, `nexus_iac_drift_prompt`.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): internal design and MCP surface.
-- [DECISIONS.md](DECISIONS.md): architectural decisions, rationale, and tradeoffs.
-- [ROADMAP.md](ROADMAP.md): realistic next steps before public release.
-- [AGENTS.md](AGENTS.md): project memory for future AI agents and maintainers.
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): Nexus version compatibility evidence.
-- [docs/HIDDEN_FUNCTIONALITY.md](docs/HIDDEN_FUNCTIONALITY.md): implemented-but-unregistered helper audit.
-- [docs/RELEASE_CANDIDATE_REVIEW.md](docs/RELEASE_CANDIDATE_REVIEW.md): current beta readiness assessment.
+Limits worth knowing: drift compares repository name, format and type only;
+risk checks cover a small set of graph rules; findings are only as complete as
+the REST APIs visible to the account. Optional endpoints that are missing for
+version, edition or permission reasons appear as limitations, not failures.
 
-## Development Checks
+## Safety
+
+- Read-only by default. Write tools and the raw API are not listed unless
+  enabled, and every write is still checked against the mode at call time.
+- The client contacts only `NEXUS_ALLOWED_HOSTS` and only paths relative to
+  `NEXUS_URL`.
+- Redaction is defence in depth, not a substitute for a least-privilege Nexus
+  account. See [SECURITY.md](SECURITY.md).
+
+## Development
 
 ```bash
+uv sync --locked
 uv run pytest
-uv run ruff check .
+uv run ruff check . && uv run ruff format --check .
 uv run mypy src tests
 ```
 
-Current state from the architecture review:
-
-- `pytest` passes.
-- `ruff check .` passes.
-- `mypy src tests` passes.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](ARCHITECTURE.md),
+[DECISIONS.md](DECISIONS.md) and [ROADMAP.md](ROADMAP.md).
 
 ## License
 
-MIT
+MIT; see [LICENSE](LICENSE).

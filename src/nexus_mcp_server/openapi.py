@@ -1,17 +1,19 @@
-from typing import Any, Dict, List, Optional
-from .nexus_client import NexusClient
+from typing import Any
+
 from .logging import get_logger
+from .nexus_client import NexusClient
 
 logger = get_logger("openapi")
+
 
 class OpenApiHelper:
     """Helper for fetching and parsing Nexus OpenAPI docs."""
 
     def __init__(self, client: NexusClient):
         self.client = client
-        self._spec: Optional[Dict[str, Any]] = None
+        self._spec: dict[str, Any] | None = None
 
-    async def fetch_spec(self, force: bool = False) -> Dict[str, Any]:
+    async def fetch_spec(self, force: bool = False) -> dict[str, Any]:
         """Fetch /service/rest/swagger.json."""
         if self._spec is None or force:
             logger.info("Fetching OpenAPI spec from Nexus...")
@@ -29,7 +31,7 @@ class OpenApiHelper:
         methods = spec.get("paths", {}).get(path, {})
         return method.lower() in methods
 
-    async def list_operations(self) -> List[Dict[str, Any]]:
+    async def list_operations(self) -> list[dict[str, Any]]:
         """List all operations from the spec."""
         spec = await self.fetch_spec()
         operations = []
@@ -39,16 +41,18 @@ class OpenApiHelper:
             for method, op in methods.items():
                 if not isinstance(op, dict):
                     continue
-                operations.append({
-                    "operationId": op.get("operationId"),
-                    "method": method.upper(),
-                    "path": path,
-                    "tags": op.get("tags", []),
-                    "summary": op.get("summary", ""),
-                })
+                operations.append(
+                    {
+                        "operationId": op.get("operationId"),
+                        "method": method.upper(),
+                        "path": path,
+                        "tags": op.get("tags", []),
+                        "summary": op.get("summary", ""),
+                    }
+                )
         return operations
 
-    async def find_operations(self, query: str) -> List[Dict[str, Any]]:
+    async def find_operations(self, query: str) -> list[dict[str, Any]]:
         """Search operations by various fields."""
         ops = await self.list_operations()
         query = query.lower()
@@ -59,20 +63,22 @@ class OpenApiHelper:
                 op["method"],
                 op["path"],
                 op["summary"],
-                " ".join(op["tags"])
+                " ".join(op["tags"]),
             ]
             if any(query in f.lower() for f in search_fields):
                 results.append(op)
         return results
 
-    async def get_operation_schema(self, operation_id: Optional[str] = None, method_path: Optional[str] = None) -> Dict[str, Any]:
+    async def get_operation_schema(
+        self, operation_id: str | None = None, method_path: str | None = None
+    ) -> dict[str, Any]:
         """Get request/response schema for an operation."""
         spec = await self.fetch_spec()
 
         target_op = None
         if operation_id:
-            for path, methods in spec.get("paths", {}).items():
-                for method, op in methods.items():
+            for _path, methods in spec.get("paths", {}).items():
+                for _method, op in methods.items():
                     if op.get("operationId") == operation_id:
                         target_op = op
                         break
@@ -91,13 +97,13 @@ class OpenApiHelper:
         return {
             "parameters": target_op.get("parameters", []),
             "responses": target_op.get("responses", {}),
-            "summary": target_op.get("summary", "")
+            "summary": target_op.get("summary", ""),
         }
 
-    async def generate_capability_map(self) -> Dict[str, List[Dict[str, str]]]:
+    async def generate_capability_map(self) -> dict[str, list[dict[str, str]]]:
         """Group operations by functional domain."""
         ops = await self.list_operations()
-        cmap: Dict[str, List[Dict[str, str]]] = {
+        cmap: dict[str, list[dict[str, str]]] = {
             "repositories": [],
             "blobstores": [],
             "components_assets": [],
@@ -105,7 +111,7 @@ class OpenApiHelper:
             "security": [],
             "system": [],
             "lifecycle": [],
-            "other": []
+            "other": [],
         }
 
         for op in ops:

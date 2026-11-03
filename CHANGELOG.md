@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 - 2026-11-04
+
+- Write tools (`nexus_delete_repository`, `nexus_run_task`) are listed only with `NEXUS_MCP_MODE=admin` and `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`; `nexus_api_call` only with `NEXUS_MCP_ENABLE_RAW_API=true`. Read-only deployments list 12 tools.
+- Every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
+- The server starts without `NEXUS_URL`; tool calls report that Nexus is not configured.
+- Server instructions are sent to clients on initialization.
+- `nexus_understand_architecture` returns an inventory overview (object counts, repositories by format and type, blob store usage, group members, offline repositories) instead of repeating `nexus_explain_storage_strategy`.
+- Removed `nexus_generate_terraform_context` and `nexus_generate_puppet_context`: they returned three fields per repository in shapes no Terraform provider or Puppet module reads (the Puppet one also failed in the 0.1.x image, which lacked PyYAML). Use `nexus_generate_inventory_json`.
+- Removed unregistered migration, comparison and asset helpers and the settings only they used: `NEXUS_TARGET_*` and `NEXUS_MCP_MAX_PAGE_SIZE`.
+- `NEXUS_ALLOWED_HOSTS` defaults to the host of `NEXUS_URL` instead of `localhost,127.0.0.1`.
+- Graph tools reuse one Knowledge Graph build for `NEXUS_MCP_GRAPH_TTL_SECONDS` (default 60; `0` rebuilds on every call) instead of crawling Nexus on every call.
+- Published in the MCP Registry as `io.github.oomchiller/nexus-mcp-server`; the image carries the `io.modelcontextprotocol.server.name` label. GitHub releases carry the image digest.
+- Dependencies have upper bounds; resolution excludes releases newer than two weeks.
+
 ## 0.1.1 - 2026-10-30
 
 - `NEXUS_CA_BUNDLE` and `NEXUS_TARGET_CA_BUNDLE` (CLI `--ca-bundle`) trust a private CA from a PEM file, so TLS verification can stay on; the server still ignores `SSL_CERT_FILE`.

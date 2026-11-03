@@ -1,28 +1,33 @@
-from typing import Optional, List, Any
+from typing import Any
+
 from pydantic import BaseModel, Field
+
 
 class Repository(BaseModel):
     name: str
     format: str = "unknown"
     type: str = "unknown"
-    url: Optional[str] = None
+    url: str | None = None
     online: bool = True
     attributes: dict[str, Any] = Field(default_factory=dict)
+
 
 class BlobStore(BaseModel):
     name: str
     type: str = "unknown"
-    blobCount: Optional[int] = None
-    totalSizeInBytes: Optional[int] = None
-    availableSpaceInBytes: Optional[int] = None
+    blobCount: int | None = None
+    totalSizeInBytes: int | None = None
+    availableSpaceInBytes: int | None = None
+
 
 class Component(BaseModel):
     id: str
     repository: str = "unknown"
     format: str = "unknown"
-    group: Optional[str] = None
+    group: str | None = None
     name: str = "unknown"
-    version: Optional[str] = None
+    version: str | None = None
+
 
 class Asset(BaseModel):
     id: str
@@ -30,59 +35,67 @@ class Asset(BaseModel):
     format: str = "unknown"
     repository: str = "unknown"
 
+
 class NexusTask(BaseModel):
     id: str
     name: str = "unknown"
     type: str = "unknown"
     status: str = "unknown"
-    lastRunResult: Optional[str] = None
-    nextRun: Optional[str] = None
+    lastRunResult: str | None = None
+    nextRun: str | None = None
+
 
 class CleanupPolicy(BaseModel):
     name: str
     format: str = "unknown"
-    notes: Optional[str] = None
+    notes: str | None = None
     criteria: dict[str, Any] = Field(default_factory=dict)
+
 
 class RoutingRule(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     mode: str = "unknown"
-    matchers: List[str] = Field(default_factory=list)
+    matchers: list[str] = Field(default_factory=list)
+
 
 class ContentSelector(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     expression: str = ""
+
 
 class User(BaseModel):
     userId: str
-    firstName: Optional[str] = None
-    lastName: Optional[str] = None
-    emailAddress: Optional[str] = None
+    firstName: str | None = None
+    lastName: str | None = None
+    emailAddress: str | None = None
     source: str = "unknown"
     status: str = "unknown"
-    roles: List[str] = Field(default_factory=list)
+    roles: list[str] = Field(default_factory=list)
+
 
 class Role(BaseModel):
     id: str
     name: str = "unknown"
-    description: Optional[str] = None
-    privileges: List[str] = Field(default_factory=list)
-    roles: List[str] = Field(default_factory=list)
+    description: str | None = None
+    privileges: list[str] = Field(default_factory=list)
+    roles: list[str] = Field(default_factory=list)
+
 
 class Privilege(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     type: str = "unknown"
     readOnly: bool = False
     properties: dict[str, Any] = Field(default_factory=dict)
 
+
 class MigrationReadiness(BaseModel):
     nexus_url: str
-    version: Optional[str] = None
+    version: str | None = None
     repository_count: int
     repositories_by_type: dict[str, int]
     blobstore_count: int
-    findings: List[str]
-    recommendations: List[str]
+    findings: list[str]
+    recommendations: list[str]

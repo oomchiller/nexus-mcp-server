@@ -20,7 +20,9 @@ class RecordingClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
     ) -> Any:
-        self.calls.append({"method": method, "path": path, "params": params, "json": json})
+        self.calls.append(
+            {"method": method, "path": path, "params": params, "json": json}
+        )
         return self.response
 
 

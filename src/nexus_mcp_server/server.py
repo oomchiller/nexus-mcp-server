@@ -1,32 +1,67 @@
+"""MCP surface: tools, resources and prompts over the Nexus REST API."""
+
 import argparse
+import asyncio
 import json
 import os
-from typing import Optional, Literal, Any, Awaitable, Callable, Dict, List, TypeVar, cast
+import time
+from collections.abc import Awaitable, Callable
+from importlib.resources import files
+from typing import Any, Literal, TypeVar, cast
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
-from .config import Settings, get_settings, reset_settings
-from .logging import setup_logging, get_logger
+from . import __version__
+from .config import McpMode, Settings, get_settings, reset_settings
+from .docs_engine.generator import DocsGenerator
+from .errors import ConfigurationError
+from .iac.generator import IaCContextGenerator
+from .knowledge_graph.builder import build_knowledge_graph
+from .knowledge_graph.graph import KnowledgeGraph
+from .knowledge_graph.query_engine import QueryEngine
+from .logging import get_logger, setup_logging
 from .nexus_client import NexusClient
 from .openapi import OpenApiHelper
+from .operational.expert import OperationalExpert
 from .safety import redact_secrets
+from .tools import admin, raw_api
+from .tools.blobstores import list_blobstores
+from .tools.config_objects import list_cleanup_policies
+from .tools.documentation import generate_audit_report
+from .tools.repositories import list_repositories
+from .tools.repository_content import audit_repository_content
+from .tools.system import get_system_status
+from .tools.tasks import list_tasks
+
 logger = get_logger("server")
 T = TypeVar("T")
 
-# Initialize MCP server
-mcp = FastMCP("Sonatype Nexus MCP Server")
+SERVER_NAME = "Sonatype Nexus MCP Server"
 
-# Global state for clients
-source_client: Optional[NexusClient] = None
-target_client: Optional[NexusClient] = None
-openapi_helper: Optional[OpenApiHelper] = None
+READ_ONLY = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
 
-def get_clients() -> tuple[NexusClient, Optional[NexusClient], OpenApiHelper]:
-    global source_client, target_client, openapi_helper
-    settings = get_settings()
+_client: NexusClient | None = None
+_graph_cache: tuple[float, KnowledgeGraph] | None = None
+_graph_lock: asyncio.Lock | None = None
 
-    if source_client is None:
-        source_client = NexusClient(
+
+def get_client() -> NexusClient:
+    """Client for the configured Nexus, created on first use."""
+    global _client
+    if _client is None:
+        settings = get_settings()
+        if settings.nexus_url is None:
+            raise ConfigurationError(
+                "Nexus is not configured: set NEXUS_URL and credentials "
+                "in the MCP server environment."
+            )
+        _client = NexusClient(
             base_url=str(settings.nexus_url),
             username=settings.nexus_username,
             password=settings.nexus_password,
@@ -36,123 +71,109 @@ def get_clients() -> tuple[NexusClient, Optional[NexusClient], OpenApiHelper]:
             max_response_bytes=settings.nexus_mcp_max_raw_response_bytes,
             ca_bundle=settings.nexus_ca_bundle,
         )
-        openapi_helper = OpenApiHelper(source_client)
+    return _client
 
-    if target_client is None and settings.nexus_target_url:
-        target_client = NexusClient(
-            base_url=str(settings.nexus_target_url),
-            username=settings.nexus_target_username,
-            password=settings.nexus_target_password,
-            verify_tls=settings.nexus_target_verify_tls,
-            timeout=settings.nexus_timeout_seconds,
-            allowed_hosts=settings.allowed_hosts_list,
-            max_response_bytes=settings.nexus_mcp_max_raw_response_bytes,
-            ca_bundle=settings.nexus_target_ca_bundle,
-        )
 
-    assert source_client is not None
-    assert openapi_helper is not None
-    return source_client, target_client, openapi_helper
+def reset_client() -> None:
+    global _client, _graph_cache, _graph_lock
+    _client = None
+    _graph_cache = None
+    _graph_lock = None
 
-async def _get_graph() -> Any:
-    """Helper to get a built Knowledge Graph."""
-    client, _, _ = get_clients()
-    from .knowledge_graph.builder import build_knowledge_graph
-    return await build_knowledge_graph(client)
+
+async def _graph() -> KnowledgeGraph:
+    """Knowledge Graph of the instance, rebuilt after NEXUS_MCP_GRAPH_TTL_SECONDS.
+
+    A build reads every collector plus one detail request per repository, so
+    consecutive graph tools share one build. Concurrent calls wait for it.
+    """
+    global _graph_cache, _graph_lock
+    ttl = get_settings().nexus_mcp_graph_ttl_seconds
+    if _graph_lock is None:
+        _graph_lock = asyncio.Lock()
+    async with _graph_lock:
+        now = time.monotonic()
+        if _graph_cache is not None and now - _graph_cache[0] < ttl:
+            return _graph_cache[1]
+        graph = await build_knowledge_graph(get_client())
+        _graph_cache = (now, graph)
+        return graph
+
 
 def _safe_output(value: T) -> T:
     return cast(T, redact_secrets(value, get_settings().all_secrets))
 
+
 def _safe_json(value: Any) -> str:
     return json.dumps(_safe_output(value), indent=2)
 
-# =============================================================================
-# RESOURCES (Read-only context, registered by register_optional_capabilities)
-# =============================================================================
+
+# Resources
+
 
 async def get_instance_summary_resource() -> str:
-    """Get a high-level summary of the Nexus instance identity."""
-    client, _, _ = get_clients()
-    from .tools.system import get_system_status
-    status = await get_system_status(client)
-    return _safe_json(status)
+    """High-level summary of the Nexus instance identity."""
+    return _safe_json(await get_system_status(get_client()))
+
 
 async def get_repositories_resource() -> str:
-    """Live repository inventory context."""
-    client, _, _ = get_clients()
-    from .tools.repositories import list_repositories
-    repos = await list_repositories(client)
+    """Live repository inventory."""
+    repos = await list_repositories(get_client())
     return _safe_json([r.model_dump() for r in repos])
 
+
 async def get_blobstores_resource() -> str:
-    """Live blob store inventory context."""
-    client, _, _ = get_clients()
-    from .tools.blobstores import list_blobstores
-    blobs = await list_blobstores(client)
-    return _safe_json([b.model_dump() for b in blobs])
+    """Live blob store inventory."""
+    blobstores = await list_blobstores(get_client())
+    return _safe_json([b.model_dump() for b in blobstores])
+
 
 async def get_tasks_resource() -> str:
-    """Live scheduled tasks context."""
-    client, _, _ = get_clients()
-    from .tools.tasks import list_tasks
-    tasks = await list_tasks(client)
+    """Live scheduled task inventory."""
+    tasks = await list_tasks(get_client())
     return _safe_json([t.model_dump() for t in tasks])
 
+
 async def get_cleanup_policies_resource() -> str:
-    """Live cleanup policies context."""
-    client, _, _ = get_clients()
-    from .tools.config_objects import list_cleanup_policies
-    policies = await list_cleanup_policies(client)
+    """Live cleanup policies."""
+    policies = await list_cleanup_policies(get_client())
     return _safe_json([p.model_dump() for p in policies])
+
 
 async def get_security_summary_resource() -> str:
     """High-level security configuration summary."""
-    client, _, _ = get_clients()
-    from .knowledge_graph.query_engine import QueryEngine
-    graph = await _get_graph()
-    return _safe_json(QueryEngine(graph).explain_security_model())
+    return _safe_json(QueryEngine(await _graph()).explain_security_model())
+
 
 async def get_architecture_resource() -> str:
     """Generated architecture Markdown documentation."""
-    graph = await _get_graph()
-    from .docs_engine.generator import DocsGenerator
-    return _safe_output(DocsGenerator(graph).generate_architecture_md())
+    return _safe_output(DocsGenerator(await _graph()).generate_architecture_md())
+
 
 async def get_knowledge_graph_resource() -> str:
-    """Full semantic Knowledge Graph representation."""
-    graph = await _get_graph()
-    return _safe_json(graph.to_dict())
+    """Full Knowledge Graph representation."""
+    return _safe_json((await _graph()).to_dict())
 
-# =============================================================================
-# TOOLS - OBSERVABILITY & SEMANTICS
-# =============================================================================
 
-@mcp.tool()
+# Read tools
+
+
 async def nexus_understand_architecture() -> dict[str, Any]:
-    """Provide a graph-derived summary of Nexus storage architecture with evidence."""
-    graph = await _get_graph()
-    from .knowledge_graph.query_engine import QueryEngine
-    return _safe_output(QueryEngine(graph).explain_storage_strategy()) # Reuse for now or expand
+    """Summarize the instance: object counts, repositories by format and type,
+    blob store usage, group membership and offline repositories, with evidence."""
+    return _safe_output(QueryEngine(await _graph()).summarize_architecture())
 
-@mcp.tool()
+
 async def nexus_explain_repository(name: str) -> dict[str, Any]:
-    """Provide a complete semantic picture of a single repository, including its storage, groups, and policies."""
-    graph = await _get_graph()
-    from .knowledge_graph.query_engine import QueryEngine
-    return _safe_output(QueryEngine(graph).explain_repository(name))
+    """Explain one repository: its storage, groups and cleanup policies."""
+    return _safe_output(QueryEngine(await _graph()).explain_repository(name))
 
-@mcp.tool()
+
 async def nexus_explain_storage_strategy() -> dict[str, Any]:
-    """Analyze how storage (blobstores) is utilized across the instance architecture with evidence."""
-    graph = await _get_graph()
-    from .knowledge_graph.query_engine import QueryEngine
-    return _safe_output(QueryEngine(graph).explain_storage_strategy())
+    """Explain how blob stores are used by repositories, with evidence."""
+    return _safe_output(QueryEngine(await _graph()).explain_storage_strategy())
 
-# =============================================================================
-# TOOLS - INVENTORY & DOCUMENTATION
-# =============================================================================
 
-@mcp.tool()
 async def nexus_audit_repository_content(
     repository: str,
     max_pages: int = 100,
@@ -164,147 +185,182 @@ async def nexus_audit_repository_content(
     component and asset reached, plus explicit completion and latest-download
     evidence; incomplete results must not be used for retirement decisions.
     """
-    client, _, _ = get_clients()
-    from .tools.repository_content import audit_repository_content
     return _safe_output(
-        await audit_repository_content(client, repository, max_pages, max_components)
+        await audit_repository_content(
+            get_client(), repository, max_pages, max_components
+        )
     )
 
-@mcp.tool()
+
 async def nexus_generate_inventory_json() -> str:
     """Generate a structured JSON inventory of all core Nexus objects."""
-    graph = await _get_graph()
-    from .iac.generator import IaCContextGenerator
-    return _safe_output(IaCContextGenerator(graph).generate_inventory_json())
+    return _safe_output(IaCContextGenerator(await _graph()).generate_inventory_json())
 
-@mcp.tool()
+
 async def nexus_generate_architecture_md() -> str:
     """Generate a high-level architecture overview document (Markdown)."""
-    graph = await _get_graph()
-    from .docs_engine.generator import DocsGenerator
-    return _safe_output(DocsGenerator(graph).generate_architecture_md())
+    return _safe_output(DocsGenerator(await _graph()).generate_architecture_md())
 
-@mcp.tool()
+
 async def nexus_generate_repository_catalog_md() -> str:
     """Generate a detailed repository catalog document (Markdown)."""
-    graph = await _get_graph()
-    from .docs_engine.generator import DocsGenerator
-    return _safe_output(DocsGenerator(graph).generate_repository_catalog_md())
+    return _safe_output(DocsGenerator(await _graph()).generate_repository_catalog_md())
 
-# =============================================================================
-# TOOLS - AUDIT & SMELLS
-# =============================================================================
 
-@mcp.tool()
-async def nexus_detect_architecture_smells() -> List[Dict[str, Any]]:
-    """Expert system to detect unused resources, offline repos, and architectural inconsistencies."""
-    graph = await _get_graph()
-    from .operational.expert import OperationalExpert
-    return _safe_output(OperationalExpert(graph).detect_risks())
+async def nexus_detect_architecture_smells() -> list[dict[str, Any]]:
+    """Detect unused resources, offline repositories and configuration
+    inconsistencies with rule-based checks."""
+    return _safe_output(OperationalExpert(await _graph()).detect_risks())
 
-@mcp.tool()
+
 async def nexus_generate_audit_report() -> dict[str, Any]:
     """Generate the current audit report from available Nexus APIs."""
-    client, _, _ = get_clients()
-    from .tools.documentation import generate_audit_report
-    return _safe_output(await generate_audit_report(client))
+    return _safe_output(await generate_audit_report(get_client()))
 
-# =============================================================================
-# TOOLS - IaC SUPPORT
-# =============================================================================
 
-@mcp.tool()
-async def nexus_generate_terraform_context() -> str:
-    """Expose live Nexus state as structured JSON for Terraform development."""
-    graph = await _get_graph()
-    from .iac.generator import IaCContextGenerator
-    return _safe_output(IaCContextGenerator(graph).generate_terraform_context())
+async def nexus_compare_live_state_with_declared_state(
+    declared_state: dict[str, Any],
+) -> dict[str, Any]:
+    """Detect drift between live Nexus state and a provided declared state."""
+    return _safe_output(
+        IaCContextGenerator(await _graph()).detect_drift(declared_state)
+    )
 
-@mcp.tool()
-async def nexus_generate_puppet_context() -> str:
-    """Expose live Nexus state as YAML for Puppet Hiera development."""
-    graph = await _get_graph()
-    from .iac.generator import IaCContextGenerator
-    return _safe_output(IaCContextGenerator(graph).generate_puppet_context())
 
-@mcp.tool()
-async def nexus_compare_live_state_with_declared_state(declared_state: dict[str, Any]) -> dict[str, Any]:
-    """Detect drift between live Nexus state and a provided declared state (JSON/YAML)."""
-    graph = await _get_graph()
-    from .iac.generator import IaCContextGenerator
-    return _safe_output(IaCContextGenerator(graph).detect_drift(declared_state))
-
-# =============================================================================
-# TOOLS - OPENAPI DISCOVERY
-# =============================================================================
-
-@mcp.tool()
 async def nexus_openapi_list_operations() -> list[dict[str, Any]]:
-    """Discover available REST operations from live OpenAPI documentation."""
-    _, _, helper = get_clients()
-    return _safe_output(await helper.list_operations())
+    """List REST operations from the instance's live OpenAPI document."""
+    return _safe_output(await OpenApiHelper(get_client()).list_operations())
 
-@mcp.tool()
+
 async def nexus_generate_capability_map() -> dict[str, list[dict[str, str]]]:
-    """Group all available REST operations by functional domain (repositories, security, etc.)."""
-    _, _, helper = get_clients()
-    return _safe_output(await helper.generate_capability_map())
+    """Group the instance's REST operations by functional domain."""
+    return _safe_output(await OpenApiHelper(get_client()).generate_capability_map())
 
-# =============================================================================
-# TOOLS - WRITE OPERATIONS / ADMIN (DISABLED BY DEFAULT)
-# =============================================================================
 
-@mcp.tool()
+READ_TOOLS: tuple[Callable[..., Awaitable[Any]], ...] = (
+    nexus_understand_architecture,
+    nexus_explain_repository,
+    nexus_explain_storage_strategy,
+    nexus_audit_repository_content,
+    nexus_generate_inventory_json,
+    nexus_generate_architecture_md,
+    nexus_generate_repository_catalog_md,
+    nexus_detect_architecture_smells,
+    nexus_generate_audit_report,
+    nexus_compare_live_state_with_declared_state,
+    nexus_openapi_list_operations,
+    nexus_generate_capability_map,
+)
+
+
+# Gated tools
+
+
 async def nexus_delete_repository(name: str) -> dict[str, Any]:
-    """Delete a repository by name. Requires admin mode and explicit enablement (NEXUS_MCP_ENABLE_WRITE_TOOLS)."""
-    client, _, _ = get_clients()
-    settings = get_settings()
-    from .tools.admin import delete_repository
-    return _safe_output(await delete_repository(client, settings, name))
+    """Delete a repository by name."""
+    return _safe_output(
+        await admin.delete_repository(get_client(), get_settings(), name)
+    )
 
-@mcp.tool()
+
 async def nexus_run_task(task_id: str) -> dict[str, Any]:
-    """Run a scheduled task immediately. Requires admin mode and explicit enablement (NEXUS_MCP_ENABLE_WRITE_TOOLS)."""
-    client, _, _ = get_clients()
-    settings = get_settings()
-    from .tools.admin import run_task
-    return _safe_output(await run_task(client, settings, task_id))
+    """Run a scheduled task immediately."""
+    return _safe_output(await admin.run_task(get_client(), get_settings(), task_id))
 
-@mcp.tool()
+
 async def nexus_api_call(
     method: Literal["GET", "HEAD", "POST", "PUT", "DELETE"],
     path: str,
-    query: Optional[dict[str, Any]] = None,
-    json_body: Optional[dict[str, Any]] = None
+    query: dict[str, Any] | None = None,
+    json_body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Safe, audited generic API caller. Write methods require admin mode and explicit enablement."""
-    client, _, _ = get_clients()
-    settings = get_settings()
-    from .tools.raw_api import call_raw_api
-    return _safe_output(await call_raw_api(client, settings, method, path, query, json_body))
+    """Call a Nexus REST endpoint under /service/rest/. Write methods require
+    admin mode with write tools enabled."""
+    return _safe_output(
+        await raw_api.call_raw_api(
+            get_client(), get_settings(), method, path, query, json_body
+        )
+    )
 
-# =============================================================================
-# PROMPTS (Workflows, registered by register_optional_capabilities)
-# =============================================================================
+
+def writes_enabled(settings: Settings) -> bool:
+    return (
+        settings.nexus_mcp_mode == McpMode.ADMIN
+        and settings.nexus_mcp_enable_write_tools
+    )
+
+
+def register_tools(server: FastMCP, settings: Settings) -> None:
+    """Register read tools always; write and raw API tools only when enabled.
+
+    A tool that is listed but refuses at runtime still invites calls, so
+    gated tools are not listed at all. The safety checks in the tool
+    implementations stay as a second barrier.
+    """
+    for tool in READ_TOOLS:
+        server.add_tool(tool, annotations=READ_ONLY)
+
+    if settings.nexus_mcp_enable_raw_api:
+        raw_writes = (
+            writes_enabled(settings) and not settings.nexus_mcp_raw_api_get_only
+        )
+        server.add_tool(
+            nexus_api_call,
+            annotations=ToolAnnotations(
+                readOnlyHint=not raw_writes,
+                destructiveHint=raw_writes,
+                idempotentHint=not raw_writes,
+                openWorldHint=True,
+            ),
+        )
+
+    if writes_enabled(settings):
+        server.add_tool(
+            nexus_delete_repository,
+            annotations=ToolAnnotations(
+                readOnlyHint=False,
+                destructiveHint=True,
+                idempotentHint=True,
+                openWorldHint=True,
+            ),
+        )
+        server.add_tool(
+            nexus_run_task,
+            annotations=ToolAnnotations(
+                readOnlyHint=False,
+                destructiveHint=True,
+                idempotentHint=False,
+                openWorldHint=True,
+            ),
+        )
+
+
+# Prompts
+
 
 def nexus_audit_prompt() -> str:
     """Standard prompt for starting a Nexus audit workflow."""
     return (
-        "Perform a limited Nexus configuration audit using the currently implemented tools. "
-        "1. Start by discovering the architecture with 'nexus_understand_architecture'. "
+        "Perform a limited Nexus configuration audit using the currently "
+        "implemented tools. "
+        "1. Start by discovering the architecture with "
+        "'nexus_understand_architecture'. "
         "2. Check for risks using 'nexus_detect_architecture_smells'. "
         "3. Generate an evidence-based report with 'nexus_generate_audit_report'. "
         "Summarize findings, evidence, confidence, and limitations. "
         "Do not describe the result as a complete security audit."
     )
 
+
 def nexus_iac_drift_prompt() -> str:
     """Standard prompt for investigating configuration drift."""
     return (
         "I need to check for configuration drift in our Nexus instance. "
         "Please ask the user for their declared state (JSON or YAML), "
-        "then use 'nexus_compare_live_state_with_declared_state' to identify differences."
+        "then use 'nexus_compare_live_state_with_declared_state' to identify "
+        "differences."
     )
+
 
 RESOURCES: tuple[tuple[str, Callable[[], Awaitable[str]]], ...] = (
     ("nexus://instance/summary", get_instance_summary_resource),
@@ -326,9 +382,9 @@ PROMPTS: tuple[Callable[[], str], ...] = (
 def register_optional_capabilities(server: FastMCP, settings: Settings) -> None:
     """Register resources and prompts unless disabled by settings.
 
-    Tools are always registered. Resources and prompts are optional because
-    gateways that prefix tool names per server do not prefix resource URIs or
-    prompt names, so several instances in one gateway collide on them.
+    They are optional because gateways that prefix tool names per server do
+    not prefix resource URIs or prompt names, so several instances in one
+    gateway collide on them.
     """
     if settings.nexus_mcp_enable_resources:
         for uri, resource in RESOURCES:
@@ -336,6 +392,23 @@ def register_optional_capabilities(server: FastMCP, settings: Settings) -> None:
     if settings.nexus_mcp_enable_prompts:
         for prompt in PROMPTS:
             server.prompt()(prompt)
+
+
+def load_instructions() -> str:
+    return files(__package__).joinpath("instructions.md").read_text("utf-8")
+
+
+def create_server(
+    settings: Settings, host: str = "127.0.0.1", port: int = 8000
+) -> FastMCP:
+    server = FastMCP(
+        SERVER_NAME, instructions=load_instructions(), host=host, port=port
+    )
+    # FastMCP reports the mcp SDK version unless told otherwise.
+    server._mcp_server.version = __version__
+    register_tools(server, settings)
+    register_optional_capabilities(server, settings)
+    return server
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -362,7 +435,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--ca-bundle",
-        help="PEM bundle of CA certificates to trust for Nexus TLS; overrides NEXUS_CA_BUNDLE",
+        help="PEM bundle of CA certificates to trust for Nexus TLS; "
+        "overrides NEXUS_CA_BUNDLE",
     )
     parser.add_argument(
         "--host",
@@ -388,23 +462,26 @@ def apply_cli_overrides(args: argparse.Namespace) -> None:
     if args.ca_bundle:
         os.environ["NEXUS_CA_BUNDLE"] = args.ca_bundle
     reset_settings()
+    reset_client()
 
 
 def main() -> None:
     args = build_parser().parse_args()
     apply_cli_overrides(args)
-    if args.transport != "stdio":
-        mcp.settings.host = args.host
-        mcp.settings.port = args.port
     settings = get_settings()
     setup_logging(settings.nexus_log_level, settings.all_secrets)
-    register_optional_capabilities(mcp, settings)
+    if settings.nexus_url is None:
+        logger.warning(
+            "NEXUS_URL is not set; tools will report that Nexus is not configured"
+        )
+    server = create_server(settings, host=args.host, port=args.port)
     logger.info(
         "Starting Nexus MCP Server in %s mode using %s transport",
-        settings.nexus_mcp_mode,
+        settings.nexus_mcp_mode.value,
         args.transport,
     )
-    mcp.run(transport=args.transport)
+    server.run(transport=args.transport)
+
 
 if __name__ == "__main__":
     main()

@@ -12,7 +12,7 @@ Replace:
 Recommended production defaults:
 
 - use a read-only Nexus account;
-- set `NEXUS_ALLOWED_HOSTS` to the exact Nexus hostname;
+- leave `NEXUS_ALLOWED_HOSTS` unset (it defaults to the `NEXUS_URL` host) or list exact hostnames;
 - keep `NEXUS_MCP_MODE=readonly`;
 - keep `NEXUS_MCP_ENABLE_RAW_API=false`;
 - keep `NEXUS_MCP_ENABLE_WRITE_TOOLS=false`.

@@ -1,16 +1,15 @@
 """Bounded, server-side repository-content audits."""
 
-from typing import Any, Dict, List
+from typing import Any
 
 from ..errors import NexusApiError
 from ..nexus_client import NexusClient
-
 
 MAX_AUDIT_PAGES = 100
 MAX_AUDIT_COMPONENTS = 5000
 
 
-def _asset_summary(asset: Dict[str, Any]) -> Dict[str, Any]:
+def _asset_summary(asset: dict[str, Any]) -> dict[str, Any]:
     """Keep the fields needed to compare hosted repository content."""
     return {
         "path": asset.get("path", ""),
@@ -21,7 +20,7 @@ def _asset_summary(asset: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _component_summary(component: Dict[str, Any]) -> Dict[str, Any]:
+def _component_summary(component: dict[str, Any]) -> dict[str, Any]:
     assets = component.get("assets", [])
     if not isinstance(assets, list):
         assets = []
@@ -31,11 +30,7 @@ def _component_summary(component: Dict[str, Any]) -> Dict[str, Any]:
         "name": component.get("name", ""),
         "version": component.get("version"),
         "assets": sorted(
-            (
-                _asset_summary(asset)
-                for asset in assets
-                if isinstance(asset, dict)
-            ),
+            (_asset_summary(asset) for asset in assets if isinstance(asset, dict)),
             key=lambda asset: str(asset["path"]),
         ),
     }
@@ -46,7 +41,7 @@ async def audit_repository_content(
     repository: str,
     max_pages: int = MAX_AUDIT_PAGES,
     max_components: int = MAX_AUDIT_COMPONENTS,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Collect a complete component inventory without exposing page tokens.
 
     The component endpoint carries its assets, including `lastDownloaded`, so
@@ -57,24 +52,20 @@ async def audit_repository_content(
     if not repository:
         raise NexusApiError("Repository name must not be empty.")
     if not 1 <= max_pages <= MAX_AUDIT_PAGES:
-        raise NexusApiError(
-            f"max_pages must be between 1 and {MAX_AUDIT_PAGES}."
-        )
+        raise NexusApiError(f"max_pages must be between 1 and {MAX_AUDIT_PAGES}.")
     if not 1 <= max_components <= MAX_AUDIT_COMPONENTS:
         raise NexusApiError(
             f"max_components must be between 1 and {MAX_AUDIT_COMPONENTS}."
         )
 
-    params: Dict[str, Any] = {"repository": repository}
-    components: List[Dict[str, Any]] = []
+    params: dict[str, Any] = {"repository": repository}
+    components: list[dict[str, Any]] = []
     page_count = 0
     latest_last_downloaded = None
     asset_count = 0
 
     while page_count < max_pages:
-        data = await client.request(
-            "GET", "/service/rest/v1/components", params=params
-        )
+        data = await client.request("GET", "/service/rest/v1/components", params=params)
         page_count += 1
 
         if not isinstance(data, dict):
@@ -133,13 +124,13 @@ async def audit_repository_content(
 
 def _result(
     repository: str,
-    components: List[Dict[str, Any]],
+    components: list[dict[str, Any]],
     page_count: int,
     asset_count: int,
     latest_last_downloaded: Any,
     complete: bool,
     truncation_reason: str | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return {
         "repository": repository,
         "complete": complete,

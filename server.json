@@ -1,0 +1,65 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.oomchiller/nexus-mcp-server",
+  "title": "Sonatype Nexus",
+  "description": "Read-only-first Sonatype Nexus Repository 3 inspection, audit and documentation.",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/oomchiller/nexus-mcp-server",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/oomchiller/nexus-mcp-server#readme",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/oomchiller/nexus-mcp-server:0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "NEXUS_URL",
+          "description": "Nexus base URL, for example https://nexus.example.com",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "NEXUS_USERNAME",
+          "description": "Nexus user; a read-only account is recommended",
+          "format": "string"
+        },
+        {
+          "name": "NEXUS_PASSWORD",
+          "description": "Password for NEXUS_USERNAME",
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "NEXUS_VERIFY_TLS",
+          "description": "Verify the Nexus TLS certificate",
+          "default": "true",
+          "format": "boolean"
+        },
+        {
+          "name": "NEXUS_MCP_MODE",
+          "description": "readonly, audit or admin",
+          "default": "readonly",
+          "format": "string",
+          "choices": ["readonly", "audit", "admin"]
+        },
+        {
+          "name": "NEXUS_MCP_ENABLE_WRITE_TOOLS",
+          "description": "With admin mode, list and allow repository deletion and task runs",
+          "default": "false",
+          "format": "boolean"
+        },
+        {
+          "name": "NEXUS_MCP_ENABLE_RAW_API",
+          "description": "List the nexus_api_call tool for REST paths under /service/rest/",
+          "default": "false",
+          "format": "boolean"
+        }
+      ]
+    }
+  ]
+}

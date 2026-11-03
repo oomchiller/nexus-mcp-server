@@ -1,5 +1,6 @@
-from ..knowledge_graph.graph import KnowledgeGraph
 from ..knowledge_graph.entities import EntityType, RelationshipType
+from ..knowledge_graph.graph import KnowledgeGraph
+
 
 class DocsGenerator:
     """Generates documentation from the Knowledge Graph."""
@@ -21,7 +22,9 @@ class DocsGenerator:
 
         md += "## Storage Topology\n"
         for bs in blobs:
-            incoming = self.graph.get_incoming_relationships(bs.id, RelationshipType.USES_BLOBSTORE)
+            incoming = self.graph.get_incoming_relationships(
+                bs.id, RelationshipType.USES_BLOBSTORE
+            )
             md += f"- **{bs.name}** ({bs.properties.get('type')}): Serves {len(incoming)} repositories.\n"
 
         md += self._limitations_md()
@@ -42,13 +45,21 @@ class DocsGenerator:
             md += f"- **Status:** {'Online' if r.properties.get('online') else 'Offline'}\n"
 
             # Connections
-            storage = self.graph.get_outgoing_relationships(r.id, RelationshipType.USES_BLOBSTORE)
+            storage = self.graph.get_outgoing_relationships(
+                r.id, RelationshipType.USES_BLOBSTORE
+            )
             if storage and self.graph.get_entity(storage[0].target_id):
-                md += f"- **Blob Store:** {self.graph.get_entity(storage[0].target_id).name}\n" # type: ignore
+                md += f"- **Blob Store:** {self.graph.get_entity(storage[0].target_id).name}\n"  # type: ignore
 
-            groups = self.graph.get_incoming_relationships(r.id, RelationshipType.MEMBER_OF_GROUP)
+            groups = self.graph.get_incoming_relationships(
+                r.id, RelationshipType.MEMBER_OF_GROUP
+            )
             if groups:
-                group_names = [self.graph.get_entity(g.source_id).name for g in groups if self.graph.get_entity(g.source_id)] # type: ignore
+                group_names = [
+                    entity.name
+                    for g in groups
+                    if (entity := self.graph.get_entity(g.source_id)) is not None
+                ]
                 md += f"- **Member of Groups:** {', '.join(group_names)}\n"
 
             md += "\n"

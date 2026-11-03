@@ -4,16 +4,15 @@ This repository implements a Nexus-specific MCP server. The code should stay foc
 
 ## Runtime Entry Point
 
-`src/nexus_mcp_server/server.py` creates a FastMCP server, initializes Nexus clients from environment-backed settings, registers tools, registers resources and prompts unless `NEXUS_MCP_ENABLE_RESOURCES` or `NEXUS_MCP_ENABLE_PROMPTS` is `false`, and starts stdio transport through `mcp.run()`.
+`src/nexus_mcp_server/server.py` loads settings, then `create_server()` builds a FastMCP server with the packaged `instructions.md` as server instructions, registers tools by settings (`register_tools()`), registers resources and prompts unless `NEXUS_MCP_ENABLE_RESOURCES` or `NEXUS_MCP_ENABLE_PROMPTS` is `false`, and runs the selected transport.
 
-Current transport:
+The Nexus client is created on first use. Without `NEXUS_URL` the server still starts and lists its tools; each call then fails with a `ConfigurationError` that names the missing variable. Registries and clients can therefore inspect the server without credentials.
 
-- stdio only.
+Transports: stdio (default), Streamable HTTP and SSE via `--transport`, bound to `--host`/`--port` (loopback by default, no authentication).
 
 Not implemented:
 
-- Streamable HTTP.
-- Hosted HTTP service.
+- Hosted HTTP service with authentication.
 - Background worker process.
 
 ## Module Responsibilities
@@ -61,14 +60,11 @@ Implemented helper areas:
 - repositories;
 - blob stores;
 - components;
-- assets;
 - tasks;
 - system;
 - security;
 - cleanup policies, routing rules, content selectors;
 - documentation/audit reports;
-- migration reports;
-- source/target comparison;
 - raw API;
 - admin operations.
 
@@ -144,26 +140,16 @@ Current limitation:
 
 ### `iac`
 
-Generates IaC-oriented context and simple drift results.
+Exports the inventory and compares it with a declared state.
 
 Current outputs:
 
 - inventory JSON;
-- Terraform-oriented repository JSON;
-- Puppet/Hiera-style YAML;
 - repository drift comparison.
 
 Current limitation:
 
 - drift comparison only checks repository name, format, and type.
-
-### `migration`
-
-Contains helper code for Nexus migration readiness and source/target comparison.
-
-Current limitation:
-
-- most migration helpers are not registered as MCP tools.
 
 ## MCP Design
 
@@ -190,7 +176,7 @@ Review result:
 
 Tools expose parameterized reads, generated artifacts, OpenAPI discovery, raw API calls, and guarded actions.
 
-Current exposed tools:
+Read tools, always listed, annotated `readOnlyHint=true`, `destructiveHint=false`, `idempotentHint=true`, `openWorldHint=true`:
 
 - `nexus_understand_architecture`
 - `nexus_explain_repository`
@@ -200,20 +186,21 @@ Current exposed tools:
 - `nexus_generate_repository_catalog_md`
 - `nexus_detect_architecture_smells`
 - `nexus_generate_audit_report`
-- `nexus_generate_terraform_context`
-- `nexus_generate_puppet_context`
 - `nexus_compare_live_state_with_declared_state`
 - `nexus_openapi_list_operations`
 - `nexus_generate_capability_map`
-- `nexus_delete_repository`
-- `nexus_run_task`
-- `nexus_api_call`
+- `nexus_audit_repository_content`
+
+Gated tools, listed only when enabled:
+
+- `nexus_api_call` with `NEXUS_MCP_ENABLE_RAW_API=true`; annotated read-only unless writes are possible (admin mode, write tools enabled, `NEXUS_MCP_RAW_API_GET_ONLY=false`).
+- `nexus_delete_repository` and `nexus_run_task` with `NEXUS_MCP_MODE=admin` and `NEXUS_MCP_ENABLE_WRITE_TOOLS=true`; annotated destructive.
 
 Review result:
 
 - Tool names are consistently prefixed with `nexus_`.
-- Read-only and harmful actions are separated by safety logic, but harmful tools are still visible to agents.
-- Several useful implemented helpers are not exposed as tools, including components/assets search, repository type filters, migration readiness, and instance comparison.
+- Harmful tools are not listed unless enabled; `safety.py` still checks every call.
+- Graph tools share one Knowledge Graph build for `NEXUS_MCP_GRAPH_TTL_SECONDS` (60 s by default); a build reads every collector plus one detail request per repository.
 
 ### Prompts
 
@@ -293,8 +280,6 @@ Do not add:
 
 GitHub users may be confused by:
 
-- stale task prompts if left in the repository;
-- unregistered helper tools;
 - documentation that implies broader support than code provides;
 - failing lint/type checks;
 - unsafe-looking default credentials in example config;

@@ -20,7 +20,7 @@ Acceptable changes:
 - MCP tool/resource safety fixes;
 - tests for Nexus version and edition differences;
 - documentation that reflects implemented behavior;
-- small improvements to existing Nexus inventory, audit, documentation, IaC, or migration support.
+- small improvements to existing Nexus inventory, audit, documentation, or drift support.
 
 Out of scope:
 
@@ -46,4 +46,4 @@ Update documentation when behavior changes:
 - `ARCHITECTURE.md` for internal design;
 - `DECISIONS.md` for decisions that should not be changed casually;
 - `docs/COMPATIBILITY.md` for version evidence;
-- `docs/HIDDEN_FUNCTIONALITY.md` when helper functions are added, removed, or exposed.
+- `CHANGELOG.md` for every user-visible change.

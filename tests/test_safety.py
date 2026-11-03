@@ -1,7 +1,8 @@
 import pytest
-from nexus_mcp_server.safety import redact_secrets, validate_operation, validate_path
-from nexus_mcp_server.config import Settings, McpMode
+
+from nexus_mcp_server.config import McpMode, Settings
 from nexus_mcp_server.errors import SafetyError
+from nexus_mcp_server.safety import redact_secrets, validate_operation, validate_path
 
 
 def test_validate_operation_readonly() -> None:
@@ -41,20 +42,24 @@ def test_validate_operation_raw_api_get_only() -> None:
         with pytest.raises(SafetyError, match="GET requests only"):
             validate_operation(settings, method, is_raw_api=True)
 
+
 def test_validate_path_safety() -> None:
     # Valid path
-    assert validate_path("/service/rest/v1/repositories") == "/service/rest/v1/repositories"
+    assert (
+        validate_path("/service/rest/v1/repositories")
+        == "/service/rest/v1/repositories"
+    )
 
     # Invalid prefix
     with pytest.raises(SafetyError, match="stay under /service/rest/"):
         validate_path("/other/api")
 
     # Traversal
-    with pytest.raises(SafetyError, match="non-canonical|traversal|stay under"):
+    with pytest.raises(SafetyError, match=r"non-canonical|traversal|stay under"):
         validate_path("/service/rest/../../etc/passwd")
 
     # Encoded traversal
-    with pytest.raises(SafetyError, match="non-canonical|traversal|stay under"):
+    with pytest.raises(SafetyError, match=r"non-canonical|traversal|stay under"):
         validate_path("/service/rest/%2e%2e/%2e%2e/etc/passwd")
 
     # Absolute URL

@@ -1,15 +1,17 @@
-from typing import Any, Dict, List, Optional
-from .entities import GraphEntity, GraphRelationship, EntityType, RelationshipType
+from typing import Any
+
+from .entities import EntityType, GraphEntity, GraphRelationship, RelationshipType
+
 
 class KnowledgeGraph:
     """In-memory semantic graph representing the Nexus environment."""
 
     def __init__(self) -> None:
-        self.entities: Dict[str, GraphEntity] = {}
-        self.relationships: List[GraphRelationship] = []
-        self._adjacency_list: Dict[str, List[GraphRelationship]] = {}
-        self._reverse_adjacency_list: Dict[str, List[GraphRelationship]] = {}
-        self.metadata: Dict[str, Any] = {
+        self.entities: dict[str, GraphEntity] = {}
+        self.relationships: list[GraphRelationship] = []
+        self._adjacency_list: dict[str, list[GraphRelationship]] = {}
+        self._reverse_adjacency_list: dict[str, list[GraphRelationship]] = {}
+        self.metadata: dict[str, Any] = {
             "collectors": [],
             "limitations": [],
             "warnings": [],
@@ -52,27 +54,31 @@ class KnowledgeGraph:
             record["message"] = message
         self.metadata["collectors"].append(record)
 
-    def get_entity(self, entity_id: str) -> Optional[GraphEntity]:
+    def get_entity(self, entity_id: str) -> GraphEntity | None:
         return self.entities.get(entity_id)
 
-    def get_entities_by_type(self, entity_type: EntityType) -> List[GraphEntity]:
+    def get_entities_by_type(self, entity_type: EntityType) -> list[GraphEntity]:
         return [e for e in self.entities.values() if e.type == entity_type]
 
-    def get_outgoing_relationships(self, entity_id: str, rel_type: Optional[RelationshipType] = None) -> List[GraphRelationship]:
+    def get_outgoing_relationships(
+        self, entity_id: str, rel_type: RelationshipType | None = None
+    ) -> list[GraphRelationship]:
         rels = self._adjacency_list.get(entity_id, [])
         if rel_type:
             return [r for r in rels if r.type == rel_type]
         return rels
 
-    def get_incoming_relationships(self, entity_id: str, rel_type: Optional[RelationshipType] = None) -> List[GraphRelationship]:
+    def get_incoming_relationships(
+        self, entity_id: str, rel_type: RelationshipType | None = None
+    ) -> list[GraphRelationship]:
         rels = self._reverse_adjacency_list.get(entity_id, [])
         if rel_type:
             return [r for r in rels if r.type == rel_type]
         return rels
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "metadata": self.metadata,
             "entities": [e.model_dump() for e in self.entities.values()],
-            "relationships": [r.model_dump() for r in self.relationships]
+            "relationships": [r.model_dump() for r in self.relationships],
         }

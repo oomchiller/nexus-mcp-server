@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from nexus_mcp_server.config import reset_settings
+from nexus_mcp_server.server import reset_client
 
 
 @pytest.fixture(autouse=True)
@@ -17,5 +18,7 @@ def isolated_environment(
         if name.startswith("NEXUS_"):
             monkeypatch.delenv(name)
     reset_settings()
+    reset_client()
     yield
     reset_settings()
+    reset_client()

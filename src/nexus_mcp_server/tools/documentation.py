@@ -1,4 +1,4 @@
-from typing import Any, Dict
+from typing import Any
 
 from ..knowledge_graph.builder import build_knowledge_graph
 from ..knowledge_graph.entities import EntityType
@@ -8,7 +8,7 @@ from ..operational.expert import OperationalExpert
 from ..report import generate_report_header
 
 
-async def generate_audit_report(client: NexusClient) -> Dict[str, Any]:
+async def generate_audit_report(client: NexusClient) -> dict[str, Any]:
     """Generate a limited evidence-based Nexus configuration audit report."""
     graph = await build_knowledge_graph(client)
     risks = OperationalExpert(graph).detect_risks()
@@ -42,7 +42,9 @@ async def generate_audit_report(client: NexusClient) -> Dict[str, Any]:
             markdown += f"### {finding['title']}\n"
             markdown += f"- Severity: {finding['severity']}\n"
             markdown += f"- Confidence: {finding['confidence']}\n"
-            markdown += f"- Affected objects: {', '.join(finding['affected_objects'])}\n"
+            markdown += (
+                f"- Affected objects: {', '.join(finding['affected_objects'])}\n"
+            )
             markdown += f"- Evidence: {'; '.join(finding['evidence'])}\n"
             markdown += f"- Suggested action: {finding['suggested_action']}\n\n"
     else:
