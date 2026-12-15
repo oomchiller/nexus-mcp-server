@@ -19,7 +19,7 @@ Compatibility is based on implemented behavior and available test evidence. Do n
 | Repository inventory | Partially verified | Inferred | Inferred | Sparse 3.70 list response is tested. |
 | Blobstore inventory | Partially verified | Inferred | Inferred | Basic list response is tested through graph fixtures. |
 | Task inventory | Partially verified | Inferred | Inferred | `currentState` is accepted when `status` is absent. |
-| Cleanup policies | Partially verified | Inferred | Inferred | Missing endpoint is handled as a limitation. |
+| Cleanup policies | Partially verified | Inferred | Inferred | Missing endpoint is handled as a limitation. Criteria fields (`criteria*`, `retain`) were read live from Nexus Pro 3.98.3-01. |
 | Routing rules | Partially verified | Inferred | Inferred | Missing endpoint is handled as a limitation. |
 | Content selectors | Partially verified | Inferred | Inferred | Missing endpoint is handled as a limitation. |
 | Security users/roles/privileges | Partially verified | Inferred | Inferred | Missing endpoints are handled as limitations. Sparse privilege responses are tested. |

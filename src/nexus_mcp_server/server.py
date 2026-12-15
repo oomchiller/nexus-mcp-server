@@ -200,7 +200,8 @@ async def nexus_explain_repository(name: RepositoryName) -> dict[str, Any]:
 
 nexus_explain_repository.__doc__ = (
     "Explain one repository: format, type, the blob store it writes to, the "
-    "cleanup policies applied to it and the group repositories it belongs to. "
+    "cleanup policies applied to it with their criteria, and the group "
+    "repositories it belongs to. "
     "Returns an object with an 'error' field if no repository has that name; "
     "list names with nexus_understand_architecture first. For the components "
     "stored in the repository use nexus_audit_repository_content."

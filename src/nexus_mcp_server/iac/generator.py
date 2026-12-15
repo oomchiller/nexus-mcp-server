@@ -25,7 +25,7 @@ class IaCContextGenerator:
                 for e in self.graph.get_entities_by_type(EntityType.BLOBSTORE)
             ],
             "cleanup_policies": [
-                e.name
+                {"name": e.name, **e.properties}
                 for e in self.graph.get_entities_by_type(EntityType.CLEANUP_POLICY)
             ],
             "routing_rules": [

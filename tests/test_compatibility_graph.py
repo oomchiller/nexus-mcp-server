@@ -1,8 +1,9 @@
 import asyncio
+import json
 from typing import Any
 
 from nexus_mcp_server.docs_engine.generator import DocsGenerator
-from nexus_mcp_server.errors import NexusNotFoundError
+from nexus_mcp_server.errors import NexusApiError, NexusNotFoundError
 from nexus_mcp_server.iac.generator import IaCContextGenerator
 from nexus_mcp_server.knowledge_graph.builder import build_knowledge_graph
 from nexus_mcp_server.knowledge_graph.entities import RelationshipType
@@ -194,3 +195,83 @@ def test_architecture_summary_counts_repositories_and_storage() -> None:
     assert details["group_members"] == {}
     assert details["offline_repositories"] == []
     assert details["entity_counts"]["Repository"] == 1
+
+
+# Shape of GET /v1/cleanup-policies on Nexus Pro 3.98.3-01.
+YUM_POLICY = {
+    "notes": None,
+    "criteriaLastBlobUpdated": 90,
+    "criteriaLastDownloaded": 90,
+    "criteriaReleaseType": None,
+    "criteriaAssetRegex": None,
+    "retain": 5,
+    "repositories": ["central"],
+    "name": "keep5-stale90d",
+    "format": "maven2",
+}
+
+
+class CleanupPolicyClient(Nexus370SparseClient):
+    def __init__(self, policies_readable: bool = True) -> None:
+        self.policies_readable = policies_readable
+
+    async def request(self, method: str, path: str) -> Any:
+        if path == "/service/rest/swagger.json":
+            data = await super().request(method, path)
+            data["paths"]["/v1/cleanup-policies"] = {"get": {}}
+            return data
+        if path == "/service/rest/v1/repositories/maven2/proxy/central":
+            data = await super().request(method, path)
+            data["cleanup"] = {"policyNames": ["keep5-stale90d"]}
+            return data
+        if path == "/service/rest/v1/cleanup-policies":
+            if not self.policies_readable:
+                raise NexusApiError("Permission denied", 403, {"path": path})
+            return [YUM_POLICY]
+        return await super().request(method, path)
+
+
+def test_explain_repository_returns_cleanup_policy_criteria() -> None:
+    graph = asyncio.run(build_knowledge_graph(CleanupPolicyClient()))  # type: ignore[arg-type]
+
+    details = QueryEngine(graph).explain_repository("central")["findings"][0]["details"]
+
+    assert details["cleanup_policies"] == ["keep5-stale90d"]
+    assert details["cleanup_policy_criteria"] == [
+        {
+            "name": "keep5-stale90d",
+            "format": "maven2",
+            "notes": None,
+            "criteria": {"lastBlobUpdated": 90, "lastDownloaded": 90, "retain": 5},
+        }
+    ]
+
+
+def test_inventory_json_lists_cleanup_policy_criteria() -> None:
+    graph = asyncio.run(build_knowledge_graph(CleanupPolicyClient()))  # type: ignore[arg-type]
+
+    inventory = json.loads(IaCContextGenerator(graph).generate_inventory_json())
+
+    assert inventory["cleanup_policies"] == [
+        {
+            "name": "keep5-stale90d",
+            "format": "maven2",
+            "notes": None,
+            "criteria": {"lastBlobUpdated": 90, "lastDownloaded": 90, "retain": 5},
+        }
+    ]
+
+
+def test_explain_repository_without_policy_access_keeps_name_only() -> None:
+    graph = asyncio.run(
+        build_knowledge_graph(CleanupPolicyClient(policies_readable=False))  # type: ignore[arg-type]
+    )
+
+    result = QueryEngine(graph).explain_repository("central")
+    details = result["findings"][0]["details"]
+
+    assert details["cleanup_policies"] == ["keep5-stale90d"]
+    assert details["cleanup_policy_criteria"] == [
+        {"name": "keep5-stale90d", "criteria": None}
+    ]
+    assert any("cleanup_policies" in item for item in result["limitations"])

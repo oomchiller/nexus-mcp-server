@@ -1,6 +1,6 @@
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Repository(BaseModel):
@@ -50,6 +50,24 @@ class CleanupPolicy(BaseModel):
     format: str = "unknown"
     notes: str | None = None
     criteria: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _collect_criteria(cls, data: Any) -> Any:
+        # /v1/cleanup-policies returns criteria as flat criteria* fields plus
+        # retain; fold the ones that are set into criteria.
+        if not isinstance(data, dict):
+            return data
+        criteria = dict(data.get("criteria") or {})
+        for key, value in data.items():
+            if value is None:
+                continue
+            if key.startswith("criteria") and len(key) > len("criteria"):
+                short = key[len("criteria") :]
+                criteria[short[0].lower() + short[1:]] = value
+            elif key == "retain":
+                criteria["retain"] = value
+        return {**data, "criteria": criteria}
 
 
 class RoutingRule(BaseModel):

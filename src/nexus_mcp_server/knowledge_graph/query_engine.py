@@ -15,6 +15,19 @@ class QueryEngine:
         ent = self.graph.get_entity(entity_id)
         return ent.name if ent else "Unknown"
 
+    def _cleanup_policy(self, entity_id: str) -> dict[str, Any]:
+        ent = self.graph.get_entity(entity_id)
+        if not ent:
+            # The repository names the policy but the cleanup_policies
+            # collector did not return it (permission or missing endpoint).
+            return {"name": entity_id.removeprefix("policy:"), "criteria": None}
+        return {
+            "name": ent.name,
+            "format": ent.properties.get("format"),
+            "notes": ent.properties.get("notes"),
+            "criteria": ent.properties.get("criteria"),
+        }
+
     def summarize_architecture(self) -> dict[str, Any]:
         """Summarizes the inventory: object counts, repository layout and storage."""
         repos = self.graph.get_entities_by_type(EntityType.REPOSITORY)
@@ -130,10 +143,10 @@ class QueryEngine:
             self._get_name(storage_rels[0].target_id) if storage_rels else "Unknown"
         )
 
-        policy_rels = self.graph.get_outgoing_relationships(
-            repo_id, RelationshipType.APPLIES_CLEANUP_POLICY
-        )
-        policies = [self._get_name(r.target_id) for r in policy_rels]
+        # Read names from the repository: the graph drops the relationship
+        # when the cleanup_policies collector could not load the policy.
+        policies = list(repo.properties.get("cleanup_policies") or [])
+        policy_details = [self._cleanup_policy(f"policy:{p}") for p in policies]
 
         group_rels = self.graph.get_incoming_relationships(
             repo_id, RelationshipType.MEMBER_OF_GROUP
@@ -155,6 +168,7 @@ class QueryEngine:
                     "details": {
                         "storage_backend": storage_name,
                         "cleanup_policies": policies,
+                        "cleanup_policy_criteria": policy_details,
                         "member_of": parent_groups,
                     },
                 }

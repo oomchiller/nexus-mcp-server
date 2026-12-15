@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `nexus_explain_repository` returns `cleanup_policy_criteria`: the format, notes and criteria (`lastBlobUpdated`, `lastDownloaded`, `releaseType`, `assetRegex`, `retain`) of each cleanup policy applied to the repository. A policy the account can't read keeps its name, with `criteria: null`.
+- `nexus_generate_inventory_json` lists cleanup policies as objects with format, notes and criteria instead of names only.
+- `nexus://cleanup-policies` returns the criteria Nexus sends as flat `criteria*` and `retain` fields; before, `criteria` was always empty.
+- `nexus_explain_repository` lists a repository's cleanup policy names even when `/v1/cleanup-policies` is denied; before, the list was empty.
+
 ## 0.2.1 - 2026-11-04
 
 - Tool descriptions say what each tool returns, when to use it instead of a sibling tool, and how it fails; every parameter has a schema description, and `nexus_audit_repository_content` limits are in its schema.
