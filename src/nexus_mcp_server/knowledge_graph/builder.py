@@ -112,6 +112,11 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
                 id=f"policy:{p_item.name}",
                 type=EntityType.CLEANUP_POLICY,
                 name=p_item.name,
+                properties={
+                    "format": p_item.format,
+                    "notes": p_item.notes,
+                    "criteria": p_item.criteria,
+                },
             )
         )
 
@@ -184,6 +189,9 @@ async def build_knowledge_graph(client: NexusClient) -> KnowledgeGraph:
                     "type": repo.type,
                     "online": repo.online,
                     "url": repo.url,
+                    "cleanup_policies": list(
+                        (repo.attributes.get("cleanup") or {}).get("policyNames", [])
+                    ),
                 },
             )
         )
